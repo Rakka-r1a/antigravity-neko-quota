@@ -69,8 +69,8 @@ h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font
    <div id="scene" class="scene"><div class="quota-content"><header class="bubble-header"><h1>剩余额度</h1><button id="refresh" class="refresh" aria-label="刷新额度" title="立即刷新额度"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.5-1L20 9M4 15l2.4 3A7 7 0 0 0 18 17"/></svg></button></header><div id="quota-list" class="quota-list"></div></div><div id="meta" class="meta" hidden></div><div id="notice" class="notice" role="status" hidden></div><nav id="pager" class="pager" aria-label="模型明细翻页" hidden><button id="previous" aria-label="上一页">‹</button><span id="page-label"></span><button id="next" aria-label="下一页">›</button></nav></div>
    <div id="quote" class="quote" hidden></div>
   </div></section>
-  <button id="tail" class="dot" aria-label="切换台词或收起气泡"></button><button id="tail-near" class="dot" aria-label="切换台词或收起气泡"></button>
-  <button id="character" class="character" aria-label="猫娘：松开显示额度，拖动移动，方向键微调" title="点角色看额度；点气泡看语录，再点收起；拖动调整位置；右键设置"><img id="character-art" src="__CHARACTER_DATA_URI__" alt="无嘴巴、半闭眼的 Gemini 猫娘半身立绘" draggable="false"></button>
+  <button id="tail" class="dot" aria-label="收起气泡"></button><button id="tail-near" class="dot" aria-label="收起气泡"></button>
+  <button id="character" class="character" aria-label="猫娘：松开显示额度，拖动移动，方向键微调" title="点角色开关额度；点气泡直接收起；拖动调整位置；右键设置"><img id="character-art" src="__CHARACTER_DATA_URI__" alt="无嘴巴、半闭眼的 Gemini 猫娘半身立绘" draggable="false"></button>
   <button id="menu-button" class="menu-button" aria-label="挂件设置" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
  </div></div></div></div>
  <div id="move-status" class="visually-hidden" aria-live="polite"></div>
@@ -98,9 +98,9 @@ h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font
  <button id="reset-size">恢复标准比例</button><button id="motion">交互动画：开</button></details>
  <details><summary>声音与点击</summary><button id="sound">按压音效：开</button><label class="setting">音量<output id="volume-value">25%</output><input id="volume" type="range" min="0" max="100" value="25"></label></details>
  <details><summary>显示与位置</summary><button id="mode">查看全部模型</button><button id="auto">自动刷新：开</button><button id="credits">Credits：隐藏</button><button id="dock-left">靠左下角</button><button id="dock-right">靠右下角</button></details>
- <details id="updates"><summary>更新</summary><p id="update-version" class="help">当前版本：1.4.0</p><button id="check-update">检查更新</button><button id="auto-update">自动更新：关</button><p id="update-status" class="help" role="status" aria-live="polite">从公开 GitHub 仓库检查版本</p><button id="restart-widget" hidden>重启挂件以加载新版</button></details><hr>
+ <details id="updates"><summary>更新</summary><p id="update-version" class="help">当前版本：1.4.1</p><button id="check-update">检查更新</button><button id="auto-update">自动更新：关</button><p id="update-status" class="help" role="status" aria-live="polite">从公开 GitHub 仓库检查版本</p><button id="restart-widget" hidden>重启挂件以加载新版</button></details><hr>
  <button id="close-menu">关闭设置</button><p class="help">鼠标离开后自动收起；拖动滑块时保持打开。</p>
- <small>猫娘额度 1.4.0<br>布局参考：T7moris/GPT-Niang（MIT）<br>立绘：ApprenTice / ZipZipPipe 设计参考，AI 辅助精修（CC BY-NC-SA 4.0）</small>
+ <small>猫娘额度 1.4.1<br>布局参考：T7moris/GPT-Niang（MIT）<br>立绘：ApprenTice / ZipZipPipe 设计参考，AI 辅助精修（CC BY-NC-SA 4.0）</small>
 </dialog>
 <audio id="press-clip" src="data:audio/wav;base64,__PRESS_AUDIO_BASE64__" preload="none" hidden></audio><audio id="release-clip" src="data:audio/wav;base64,__RELEASE_AUDIO_BASE64__" preload="none" hidden></audio>
 <script type="module" src="./app-v3.ts"></script>

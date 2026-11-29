@@ -253,7 +253,7 @@ def _handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
                     # "version": "1.2.0",  # old: V1.2
                     # "version": "1.3.0",  # old: 原版音效与设置定位
                     # "version": "1.3.1",  # old: 设置离开不关闭
-                    "version": "1.4.0",  # [FIX 2026.11.29] 鼠标离开收起、真实更新与精修立绘。
+                    "version": "1.4.1",  # [FIX 2026.11.29] 鼠标离开收起、真实更新与精修立绘。
                 },
             },
         }

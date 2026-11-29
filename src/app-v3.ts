@@ -7,15 +7,15 @@ type Snapshot={ok:boolean;error?:string;fetchedAt:string;groups:Item[];models:It
 type Settings={scale:number;bubbleScale:number;auto:boolean;all:boolean;credits:boolean;motion:boolean;sound:boolean;autoUpdate:boolean;volume:number};
 type Bridge={quota:()=>Promise<Snapshot>;state:()=>Promise<unknown>;save:(s:unknown)=>Promise<unknown>;moveBy:(x:number,y:number)=>void;finishMove:()=>void;dock:(side:string)=>void;resize:(size:unknown)=>void;passthrough:(ignore:boolean)=>void;hold?:(held:boolean)=>void;checkUpdate?:()=>Promise<UpdateInfo>;installUpdate?:()=>Promise<UpdateInfo>;restart?:()=>void;onPointer?:(fn:(p:{x:number;y:number})=>void)=>void;settingsOpen?:(open:boolean)=>void;onShown:(fn:()=>void)=>void;onFacing?:(fn:(side:string)=>void)=>void};
 type UpdateInfo={ok:boolean;currentVersion?:string;latestVersion?:string;available?:boolean;canInstall?:boolean;installed?:boolean;message?:string};
-const VERSION='1.4.0';
+const VERSION='1.4.1';
 const native=(window as Window&{nekoDesktop?:Bridge}).nekoDesktop;
 const standalone=window.parent===window;
 const query=new URLSearchParams(location.search),demo=standalone&&query.get('demo')==='1';
-const app=new App({name:'Neko Quota',version:'1.4.0'},{});
+const app=new App({name:'Neko Quota',version:'1.4.1'},{});
 const $=(id:string)=>document.getElementById(id)!;
 const settings:Settings={scale:1,bubbleScale:1,auto:true,all:false,credits:false,motion:true,sound:true,autoUpdate:false,volume:.25};
 let snapshot:Snapshot|null=null,refreshError='',refreshing=false,connected=false,lastAttempt=0;
-let mode:'hidden'|'quota'|'quote'='hidden',sceneEpoch=0,sceneStarted=0,sceneDeadline=0,sceneTimer:number|undefined,resetTimer:number|undefined,closeTimer:number|undefined,refreshTimer:number|undefined;
+let mode:'hidden'|'quota'|'quote'='hidden',closing=false,sceneEpoch=0,sceneStarted=0,sceneDeadline=0,sceneTimer:number|undefined,resetTimer:number|undefined,closeTimer:number|undefined,refreshTimer:number|undefined;
 let pageIndex=0,quoteIndex=0,menuOpen=false,held=false,suppressClick=false,displayFixedTime=false;
 // let lastNativeSide=0,alpha:HTMLCanvasElement|null=null; // old: 初版固定画布
 let lastNativeLayout='',alpha:HTMLCanvasElement|null=null; // [FIX 2026.11.28] 独立缩放时同步角色落点，供原生拖动镜像补偿。
@@ -105,10 +105,12 @@ function animate(element:HTMLElement,frames:Keyframe[],duration:number,delay=0){
 function renewTtl(delay=0){
   clearTimeout(sceneTimer);clearTimeout(resetTimer);displayFixedTime=false;sceneStarted=Date.now()+delay;sceneDeadline=sceneStarted+SOURCE.ttl;renderQuota();
   resetTimer=window.setTimeout(()=>{if(mode==='quota'){displayFixedTime=true;renderQuota();}},delay+2000);
-  sceneTimer=window.setTimeout(()=>{if(menuOpen||held){renewTtl();return;}hideScene();},delay+SOURCE.ttl);
+  // sceneTimer=window.setTimeout(()=>{if(menuOpen||held){renewTtl();return;}hideScene();},delay+SOURCE.ttl); // old: 设置或按压可无限续期
+  sceneTimer=window.setTimeout(expireScene,delay+SOURCE.ttl); // [FIX 2026.11.29] 到期按绝对时间收起，不因菜单或残留按压状态续命。
 }
+function expireScene(){if(mode!=='hidden'&&!closing&&Date.now()>=sceneDeadline)hideScene();}
 function openScene(next:'quota'|'quote'){
-  const wasHidden=mode==='hidden';sceneEpoch++;clearTimeout(closeTimer);cancelAnimations();mode=next;$('viewport').dataset.scene=next;$('quote').hidden=next!=='quote';
+  const wasHidden=mode==='hidden'||closing;closing=false;sceneEpoch++;clearTimeout(closeTimer);cancelAnimations();mode=next;$('viewport').dataset.scene=next;$('quote').hidden=next!=='quote';
   if(next==='quote'){
     const min=rows().length?Math.min(...rows().map(row=>row.remainingPercent)):null;
     const choices=min===null?['等我连上 Antigravity，\n再帮你盯额度。']:min<20?['等重置以后，\n再一起开工喵。','戳我也变不出额度喵。']:['额度我看着，\n你专心把事情做好。','嗯？又来看本喵了？','慢慢来，我在这儿。'];
@@ -119,13 +121,16 @@ function openScene(next:'quota'|'quote'){
   renewTtl(motion()?(wasHidden?SOURCE.openDuration:160):0);renderQuota();if(wasHidden&&next==='quota')void refresh();
 }
 function hideScene(){
-  if(mode==='hidden')return;const epoch=++sceneEpoch;clearTimeout(sceneTimer);clearTimeout(resetTimer);cancelAnimations();
+  if(mode==='hidden'||closing)return;closing=true;const epoch=++sceneEpoch;clearTimeout(sceneTimer);clearTimeout(resetTimer);cancelAnimations();
   animate($('scene'),[{opacity:1},{opacity:0}],160);
   for(const [id,delay] of [['bubble',100],['tail',200],['tail-near',300]] as const)animate($(id),[{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.7)'}],180,delay);
-  closeTimer=window.setTimeout(()=>{if(epoch!==sceneEpoch)return;mode='hidden';$('viewport').dataset.scene='hidden';cancelAnimations();renderQuota();},motion()?510:0);
+  closeTimer=window.setTimeout(()=>{if(epoch!==sceneEpoch)return;mode='hidden';closing=false;$('viewport').dataset.scene='hidden';cancelAnimations();renderQuota();},motion()?510:0);
 }
-function clickCharacter(){if(mode==='hidden')openScene('quota');else if(mode==='quote')openScene('quota');else renewTtl();}
-function nextScene(){if(mode==='quota')openScene('quote');else if(mode==='quote')hideScene();}
+// function clickCharacter(){if(mode==='hidden')openScene('quota');else if(mode==='quote')openScene('quota');else renewTtl();} // old: 重复点击只重置倒计时
+// function nextScene(){if(mode==='quota')openScene('quote');else if(mode==='quote')hideScene();} // old: 点气泡先切台词，需要再点才能关
+// [FIX 2026.11.29] 角色开关气泡；点气泡正文直接关闭。台词通过设置中的独立入口打开。
+function clickCharacter(){if(mode==='hidden'||closing)openScene('quota');else hideScene();}
+function nextScene(){hideScene();}
 
 // [FIX 2026.11.29] 使用原创轻柔啵声；按下和回弹独立播放，回弹等待按下结束后 60ms。
 let audio:AudioContext|undefined,buffers:Promise<{press:AudioBuffer;release:AudioBuffer}>|undefined,audioEpoch=0,pressStarted=0;
@@ -156,7 +161,7 @@ function toggleMenu(open:boolean){
   if(menuOpen===open)return;clearTimeout(menuDismiss);menuDismiss=undefined;
   const menu=$('menu') as HTMLDialogElement;menuOpen=open;
   if(open){keyboardMenu=lastInput==='keyboard';lastMenuPointer=undefined;menu.hidden=false;menu.showPopover({source:$('menu-button')});positionMenu();renderQuota();}
-  else{menu.hidePopover();menu.hidden=true;menuAnchor=undefined;if(mode!=='hidden')renewTtl();}
+  else{menu.hidePopover();menu.hidden=true;menuAnchor=undefined;expireScene();}
   $('viewport').dataset.menuOpen=String(open);$('menu-button').setAttribute('aria-expanded',String(open));
   native?.settingsOpen?.(open);native?.passthrough(false);
 }
@@ -232,7 +237,9 @@ function release(cancelled=false){
   native?.hold?.(false);suppressClick=true;setTimeout(()=>{suppressClick=false;},0);
 }
 $('character').addEventListener('pointerup',()=>release());$('character').addEventListener('pointercancel',()=>release(true));$('character').addEventListener('lostpointercapture',()=>release(true));
-$('character').addEventListener('click',()=>{if(suppressClick)return;pressSound();releaseSound();clickCharacter();});
+// $('character').addEventListener('click',()=>{if(suppressClick)return;pressSound();releaseSound();clickCharacter();}); // old: 定时清除标记可能放过延迟到达的鼠标 click
+// [FIX 2026.11.29] 鼠标在 pointerup 已完成一次切换；click 仅处理键盘或辅助功能的零次点击，避免延迟事件再次打开。
+$('character').addEventListener('click',event=>{if(event.detail!==0||suppressClick)return;pressSound();releaseSound();clickCharacter();});
 $('character').addEventListener('keydown',event=>{const moves:Record<string,[number,number]>={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,-15],ArrowDown:[0,15]};if(moves[event.key]){event.preventDefault();native?.moveBy(...moves[event.key]);native?.finishMove();$('move-status').textContent='已用方向键移动挂件';}});
 function characterPixel(clientX:number,clientY:number){
   const image=$('character-art') as HTMLImageElement;if(!image.complete||!image.naturalWidth)return false;
@@ -246,9 +253,10 @@ if(native){
   document.addEventListener('pointermove',event=>{if(held)return;if(menuOpen){native.passthrough(false);return;}const target=document.elementFromPoint(event.clientX,event.clientY);let hit=!!target?.closest('.scene,.quote,.bubble-path,.dot,.menu-button,.menu');if(target?.closest('.character'))hit=characterPixel(event.clientX,event.clientY);native.passthrough(!hit);});
   native.onPointer?.(menuPointer); // [FIX 2026.11.29] 原生只读鼠标位置使移到窗口外也能收起。
   native.onFacing?.(side=>$('facing').style.setProperty('--facing',side==='right'?'-1':'1'));
-  native.onShown(()=>{if(settings.auto&&Date.now()-lastAttempt>5000)void refresh();});
+  native.onShown(()=>{expireScene();if(settings.auto&&Date.now()-lastAttempt>5000)void refresh();});
 }
 window.addEventListener('resize',()=>applyLayout(false));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)expireScene();}); // [FIX 2026.11.29] 返回宿主时清理已过期的气泡。
 app.ontoolresult=result=>{if(result.structuredContent&&typeof result.structuredContent.ok==='boolean')try{accept(result.structuredContent);}catch{}};
 app.onhostcontextchanged=context=>{if(context.theme)applyDocumentTheme(context.theme);if(context.styles?.variables)applyHostStyleVariables(context.styles.variables);};
 async function boot(){

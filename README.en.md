@@ -10,11 +10,11 @@ A Gemini catgirl quota companion for Antigravity. It appears near the host windo
 
 ## Features
 
-- Transparent chibi bust with no mouth, half-lidded eyes and restrained highlights.
+- Transparent mouthless chibi bust with half-lidded eyes, brighter silky hair, luminous skin and gleaming crystal accessories.
 - Follows the Antigravity window; drag, dock left/right, and remember position and facing.
 - Squash on press, bounce on release, with original soft pop sounds, mute and volume controls.
 - Separate character and bubble scaling from 60% to 250%, preserving the upstream oval proportions. The complete canvas shrinks uniformly when the host is too small.
-- Release the character to show quota. Click the bubble to switch to a quote, then click again to hide. The bubble closes automatically after about five seconds.
+- Release the character to show quota. Click the character again or click the bubble body to hide it directly. Quotes have a separate settings action. The bubble expires after about five seconds, even if settings or a held-pointer state remain active.
 - Compact grouping of models with identical quota and reset timestamps; full model pagination is available. Display grouping does not establish that models share a real quota pool.
 - Refreshes every 60 seconds by default, retrying failed connections every five seconds. Failed reads show a connection error or explicitly marked last-known data, never invented quota.
 - Right-click the character or use its settings button. Grouped settings close after the pointer stays outside the panel and trigger for about 450 ms; returning cancels dismissal. Slider drags remain active until release. Keyboard interaction is protected.

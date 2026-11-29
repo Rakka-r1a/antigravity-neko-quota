@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3e8ff"/>
+      <stop offset="100%" stop-color="#e0e7ff"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e9e0ff"/>
+    </linearGradient>
+    <linearGradient id="eye" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6d4aff"/>
+      <stop offset="100%" stop-color="#9d85ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- Cat ears -->
+  <path d="M26 52 L32 18 L56 38 Z" fill="url(#hair)" stroke="#4c3b6e" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M32 45 L36 25 L50 38 Z" fill="#ffb3c6"/>
+  <path d="M102 52 L96 18 L72 38 Z" fill="url(#hair)" stroke="#4c3b6e" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M96 45 L92 25 L78 38 Z" fill="#ffb3c6"/>
+  <!-- Ahoge -->
+  <path d="M64 32 Q60 12 76 16 Q66 22 68 32" fill="none" stroke="#4c3b6e" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Face -->
+  <ellipse cx="64" cy="70" rx="38" ry="33" fill="#fff5f0" stroke="#4c3b6e" stroke-width="3.5"/>
+  <!-- Hair bangs -->
+  <path d="M26 64 Q30 34 64 32 Q98 34 102 64 Q92 48 82 56 Q72 44 64 56 Q56 44 46 56 Q36 48 26 64 Z" fill="url(#hair)" stroke="#4c3b6e" stroke-width="3.2" stroke-linejoin="round"/>
+  <!-- Eyes -->
+  <ellipse cx="47" cy="71" rx="8.5" ry="10.5" fill="url(#eye)"/>
+  <circle cx="44" cy="67" r="3.2" fill="#ffffff"/>
+  <circle cx="50" cy="75" r="1.6" fill="#ffffff"/>
+  <ellipse cx="81" cy="71" rx="8.5" ry="10.5" fill="url(#eye)"/>
+  <circle cx="78" cy="67" r="3.2" fill="#ffffff"/>
+  <circle cx="84" cy="75" r="1.6" fill="#ffffff"/>
+  <!-- Blush -->
+  <ellipse cx="36" cy="82" rx="6" ry="3.2" fill="#ff9ebb" opacity="0.65"/>
+  <ellipse cx="92" cy="82" rx="6" ry="3.2" fill="#ff9ebb" opacity="0.65"/>
+  <!-- Cat mouth -->
+  <path d="M57 83 Q60.5 87 64 83 Q67.5 87 71 83" fill="none" stroke="#4c3b6e" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Collar + bell -->
+  <path d="M44 102 Q64 110 84 102" fill="none" stroke="#5b468a" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="64" cy="110" r="6" fill="#fbbf24" stroke="#4c3b6e" stroke-width="2.2"/>
+</svg>

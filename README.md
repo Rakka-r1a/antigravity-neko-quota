@@ -1,0 +1,92 @@
+# Antigravity Neko Quota · 猫娘额度
+
+[English](README.en.md) | 中文
+
+Antigravity 的 Gemini 猫娘额度挂件。启动宿主后出现在左下角，后台读取当前账号的模型剩余额度；点一下猫娘，松开才展开思考气泡。
+
+![猫娘额度挂件，演示数据](docs/quota-demo.png)
+
+> 截图使用明确标注的演示数据，不代表任何真实账号的额度。立绘、截图的授权与代码不同，见下方许可。
+
+## 功能
+
+- 无嘴巴、半闭眼、克制高光的透明 Q 版半身。
+- 随 Antigravity 主窗口出现、移动和隐藏；可拖动、贴左右下角，位置与朝向自动保存。
+- 按下压扁，松开回弹并显示额度；原创轻柔按压 / 回弹音，可静音、调音量。
+- 人物和气泡分别缩放至 60%–250%，保留上游横向气泡比例；宿主窗口较小时整体等比缩小。
+- 点击角色显示额度；点击气泡切换台词，再点收起。约 5 秒后自动收起。
+- 相同额度和重置时间的模型合并显示，可切换全部模型并翻页。显示合并不等于认定共享真实配额池。
+- 默认每 60 秒刷新；连接失败每 5 秒重试。读取失败显示连接状态或明确标注的上次数据，不生成虚构额度。
+- 右键角色或点击设置按钮打开设置。移开鼠标、失去焦点、拖动滑块到面板外均不自动退出；关闭按钮、Esc 或主动点击面板外关闭。
+- 也可在支持 MCP Apps 的 Antigravity 对话 / 侧栏中打开。
+
+## 安装（Windows）
+
+需要已安装并登录的 Antigravity、Python 3.10+、Node.js 22.12+ 和 Git。`python`、`npm`、`git` 应可在终端运行。
+
+在 PowerShell 执行；目标目录必须尚不存在：
+
+```powershell
+git clone https://github.com/Rakka-r1a/antigravity-neko-quota.git "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
+Set-Location "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
+npm ci --omit=dev
+```
+
+随后重新打开 Antigravity，确认本地插件 `neko-quota` 已启用。插件 MCP 服务启动后，挂件会跟随主窗口出现。对话中也可要求“打开猫娘额度挂件”。
+
+仓库已包含预构建页面，普通安装不需要构建。`npm ci` 会下载 Electron 运行时；运行挂件时不依赖 Node.js 前端开发服务。
+
+若只使用 MCP 页面，不需要透明桌面挂件，可不给它安装 Electron，并在 MCP 服务环境设置 `NEKO_DISABLE_DESKTOP=1`。MCP 的 `python` 找不到时，将 `mcp_config.json` 中 `command` 改成你的 Python 解释器完整路径。
+
+### 更新
+
+已通过 Git 安装的用户在插件目录执行 `git pull --ff-only` 和 `npm ci --omit=dev`，随后重新打开 Antigravity。设置保存在独立数据目录，更新代码不需要清除设置。已有非 Git 版本时不要直接覆盖本地改动，先在独立目录检查新版本。
+
+## 预览与开发
+
+```powershell
+npm ci
+npm run build
+python preview.py
+```
+
+终端打印随机本机地址。浏览器打开该地址可读真实额度；地址后加 `?demo=1` 使用标注的演示数据。预览页默认收起气泡，点角色展开。普通浏览器预览不提供原生桌面拖动跟随。不要将源码 HTML 的双击打开当作完整插件预览。
+
+```powershell
+npm test
+$env:CHROME_PATH = 'C:\path\to\chrome.exe'
+npm run test:ui
+```
+
+`npm test` 验证额度解析、本机地址限制、设置白名单及真实 stdio MCP 协议；UI 检查用无界面 Chromium 验证按压、松开显示、自动收起、缩放、设置手势、分页和镜像。`CHROME_PATH` 也可指向 Edge。测试数据与状态均使用隔离临时目录，不写入当前用户设置。
+
+### 结构
+
+| 路径 | 用途 |
+| --- | --- |
+| `server.py` / `quota_backend.py` | stdio MCP 与本机额度读取 |
+| `desktop/` / `desktop_start.py` | 透明窗口、宿主跟随、隔离桥接 |
+| `src/` / `build.cjs` | 页面源码与可重复构建 |
+| `ui/app-v3.html` | 内嵌立绘、音效及脚本的预构建页面 |
+| `assets/` | 立绘、原创音效与署名 |
+
+## 本机数据与隐私
+
+- 插件仅向本机 Antigravity `GetUserStatus` 接口查询额度，不调用生成模型、不要求另外购买 API。
+- 服务端通过宿主环境或当前语言服务的发现文件取得本机端口和 CSRF 令牌；令牌不会发给挂件页面或写进仓库。账号状态仅用于本机展示 / MCP 返回。
+- 无遥测、上传或云端同步。运行时不从 CDN 载入页面脚本、图片或音效。
+- 设置和原生窗口日志保存在 `PLUGIN_DATA`，未提供时使用 `%USERPROFILE%\.gemini\antigravity\plugin_data\neko-quota`；浏览器预览另使用自身 localStorage。
+- 可用 `NEKO_ELECTRON` 指定已有 Electron，或在数据目录的 `runtime.json` 写入 `{"electron":"C:/path/to/electron.exe"}`。该私有配置不应提交到 Git。
+
+## 兼容性与限制
+
+原生跟随目前仅实现 Windows，依赖当前 Antigravity 的本机接口、插件加载方式和窗口进程名。接口不是稳定的公开 API；宿主更新后可能需要适配。没有连接时会明确显示失败信息。网页本身可运行在现代 Chromium；其他系统的原生跟随未验证。
+
+默认贴左下角指的是 **Antigravity 主窗口的客户区**，不是全桌面永久置顶。多实例宿主目前优先当前可见 / 活动主窗口，不提供账号或窗口选择器。修改运行中的原生代码后需要重新打开插件 / 宿主才生效。
+
+## 来源与许可
+
+- **代码、文档、原创啵声音效：MIT**，见 [LICENSE](LICENSE)。
+- 固定画布、气泡路径、独立缩放和交互参考并移植自 [T7moris/GPT-Niang](https://github.com/T7moris/GPT-Niang)，参考提交 `6d7dd765ba4703ad5332e252f6420bdf1e88b3be`。保留其 MIT 声明，未复制龙娘立绘或音频。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **猫娘立绘及含立绘截图：CC BY-NC-SA 4.0**。角色设计参考 ZipZipPipe，Q 版来源 ApprenTice；本图为 AI 辅助派生版本，并非 Google 官方形象。请保留署名、非商业使用、二创同协议；见 [assets/ATTRIBUTION.md](assets/ATTRIBUTION.md)。
+- 预构建页面所包含依赖的完整许可见 [docs/BUNDLED_LICENSES.txt](docs/BUNDLED_LICENSES.txt)。

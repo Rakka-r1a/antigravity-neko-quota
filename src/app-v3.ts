@@ -1,0 +1,212 @@
+import {App,applyDocumentTheme,applyHostStyleVariables} from '@modelcontextprotocol/ext-apps';
+import {SOURCE,layout} from './source-layout';
+
+// [FIX 2026.11.28] 按龙娘源码移植画布与状态机；V1.2 源文件和安装页面均保留。
+type Item={title?:string;label?:string;remainingPercent:number;resetTime:string;resetCountdown?:string;modelCount?:number;modelsPreview?:string};
+type Snapshot={ok:boolean;error?:string;fetchedAt:string;groups:Item[];models:Item[];account?:{planName?:string;promptCredits?:number|null;flowCredits?:number|null}};
+type Settings={scale:number;bubbleScale:number;auto:boolean;all:boolean;credits:boolean;motion:boolean;sound:boolean;volume:number};
+type Bridge={quota:()=>Promise<Snapshot>;state:()=>Promise<unknown>;save:(s:unknown)=>Promise<unknown>;moveBy:(x:number,y:number)=>void;finishMove:()=>void;dock:(side:string)=>void;resize:(size:unknown)=>void;passthrough:(ignore:boolean)=>void;hold?:(held:boolean)=>void;settingsOpen?:(open:boolean)=>void;onShown:(fn:()=>void)=>void;onFacing?:(fn:(side:string)=>void)=>void;restart?:()=>Promise<unknown>};
+const native=(window as Window&{nekoDesktop?:Bridge}).nekoDesktop;
+const standalone=window.parent===window;
+const query=new URLSearchParams(location.search),demo=standalone&&query.get('demo')==='1';
+const app=new App({name:'Neko Quota',version:'1.3.1'},{});
+const $=(id:string)=>document.getElementById(id)!;
+const settings:Settings={scale:1,bubbleScale:1,auto:true,all:false,credits:false,motion:true,sound:true,volume:.25};
+let snapshot:Snapshot|null=null,refreshError='',refreshing=false,connected=false,lastAttempt=0;
+let mode:'hidden'|'quota'|'quote'='hidden',sceneEpoch=0,sceneStarted=0,sceneDeadline=0,sceneTimer:number|undefined,resetTimer:number|undefined,closeTimer:number|undefined,refreshTimer:number|undefined;
+let pageIndex=0,quoteIndex=0,menuOpen=false,held=false,suppressClick=false,displayFixedTime=false;
+// let lastNativeSide=0,alpha:HTMLCanvasElement|null=null; // old: 初版固定画布
+let lastNativeLayout='',alpha:HTMLCanvasElement|null=null; // [FIX 2026.11.28] 独立缩放时同步角色落点，供原生拖动镜像补偿。
+const animations:Animation[]=[];
+const key='neko-quota:settings:v3';
+const safe=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+const pct=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?Math.max(0,Math.min(100,n)):null;
+function validSettings(value:unknown):Partial<Settings>{
+  if(!value||typeof value!=='object')return {};
+  const source=value as Record<string,unknown>,result:Record<string,unknown>={};
+  for(const name of ['auto','all','credits','motion','sound'])if(typeof source[name]==='boolean')result[name]=source[name];
+  for(const name of ['scale','bubbleScale'])if(typeof source[name]==='number'&&Number.isFinite(source[name])&&source[name]>=.6&&source[name]<=2.5)result[name]=Math.round(source[name]*10)/10;
+  if(typeof source.volume==='number'&&Number.isFinite(source.volume))result.volume=Math.max(0,Math.min(1,source.volume));
+  return result;
+}
+try{Object.assign(settings,validSettings(JSON.parse(localStorage.getItem(key)||localStorage.getItem('neko-quota:settings:v2')||'{}')));}catch{}
+// [FIX 2026.11.28] 气泡开关不是启动偏好；和上游 collapsed=true 一样，每次启动先收起。
+function save(){
+  try{localStorage.setItem(key,JSON.stringify(settings));}catch{}
+  if(native)void native.save(settings).catch(()=>{});
+  else if(connected)void app.callServerTool({name:'save_widget_settings',arguments:{settings}},{timeout:5000}).catch(()=>{});
+}
+function place(element:HTMLElement,position:{x:number;y:number;width?:number;height?:number;size?:number}){
+  element.style.left=position.x+'px';element.style.top=position.y+'px';
+  if(position.width!==undefined||position.size!==undefined)element.style.width=(position.width??position.size)+'px';
+  if(position.height!==undefined||position.size!==undefined)element.style.height=(position.height??position.size)+'px';
+}
+function applyLayout(requestNative=true){
+  const state=layout(settings.scale,settings.bubbleScale);
+  // if(native&&requestNative&&state.side!==lastNativeSide){lastNativeSide=state.side;native.resize({width:state.side,height:state.side});} // old: 初版固定画布
+  const nativeLayout={width:state.side,height:state.side,girlLeft:state.girlLeft};const signature=JSON.stringify(nativeLayout);
+  if(native&&requestNative&&signature!==lastNativeLayout){lastNativeLayout=signature;native.resize(nativeLayout);} // [FIX 2026.11.28] 对齐上游拖过中线时保持抓取位置的逻辑。
+  const side=native?Math.min(innerWidth,innerHeight):Math.min(innerWidth,state.side);
+  $('viewport').style.width=side+'px';$('viewport').style.height=side+'px';$('canvas').style.transform=`scale(${side/SOURCE.frame})`;
+  place($('character'),{x:state.girlLeft,y:state.girlTop,size:state.girlSize});
+  place($('bubble-mount'),{x:state.bubbleLeft,y:state.bubbleTop});$('bubble-mount').style.transform=`scale(${state.bubble})`;
+  place($('tail'),state.tail);place($('tail-near'),state.near);place($('menu-button'),state.menu);
+  $('viewport').dataset.motion=String(settings.motion);
+  for(const [id,value] of [['scale',settings.scale*100],['bubble-scale',settings.bubbleScale*100],['volume',settings.volume*100]] as const){($(`${id}`) as HTMLInputElement).value=String(Math.round(value));$(`${id}-value`).textContent=Math.round(value)+'%';}
+  if(menuOpen)positionMenu();
+}
+function rows():Item[]{
+  if(!snapshot?.ok)return [];
+  const input=(settings.all?snapshot.models:snapshot.groups)||[];
+  const valid=input.filter(row=>row&&pct(row.remainingPercent)!==null);
+  if(settings.all)return valid;
+  // 同数值、同重置时间仅作显示合并，不据此声称存在共享配额池。
+  const groups=new Map<string,Item>();
+  for(const row of valid){const id=`${row.remainingPercent}|${row.resetTime}`,old=groups.get(id);if(old){const titles=new Set(`${old.title} / ${row.title||row.label}`.split(' / '));old.title=[...titles].join(' / ');old.modelsPreview=[old.modelsPreview,row.modelsPreview||row.label||row.title].filter(Boolean).join(', ');old.modelCount=(old.modelCount||1)+(row.modelCount||1);}else groups.set(id,{...row,title:row.title||row.label});}
+  return [...groups.values()].sort((a,b)=>a.remainingPercent-b.remainingPercent);
+}
+function resetText(row:Item){
+  const target=Date.parse(row.resetTime);if(!Number.isFinite(target))return row.resetCountdown||'未提供重置时间';
+  const date=new Date(target);
+  if(displayFixedTime){const now=new Date();return `${date.toDateString()===now.toDateString()?'今日':`${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`} ${date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} 重置`;}
+  const mins=Math.max(0,Math.ceil((target-Date.now())/60000));if(!mins)return '等待额度更新';const days=Math.floor(mins/1440),hours=Math.floor(mins%1440/60),minutes=mins%60;
+  return (days?`${days} 天 ${hours} 小时`:hours?`${hours} 小时 ${minutes} 分`:`${minutes} 分`)+'后重置';
+}
+function renderQuota(){
+  ($('refresh') as HTMLButtonElement).disabled=refreshing;$('refresh').setAttribute('aria-busy',String(refreshing));
+  const all=rows(),pages=Math.max(1,Math.ceil(all.length/2));pageIndex=Math.max(0,Math.min(pageIndex,pages-1));
+  const visible=all.slice(pageIndex*2,pageIndex*2+2);
+  if(!snapshot)$('quota-list').innerHTML='<p class="empty">正在读取额度…</p>';
+  else if(!snapshot.ok)$('quota-list').innerHTML=`<p class="empty">${safe(snapshot.error||'暂时读取不到额度')}<br>点击刷新重试</p>`;
+  else if(!visible.length)$('quota-list').innerHTML='<p class="empty">当前服务未返回额度</p>';
+  else $('quota-list').innerHTML=visible.map(row=>{const n=pct(row.remainingPercent)!,label=row.title||row.label||'模型',tier=n<20?'low':n<50?'mid':'high';return `<div class="quota-item" data-tier="${tier}"><div class="quota-row"><span class="quota-label" title="${safe(row.modelsPreview||label)}">${safe(label)}</span><span class="quota-percent">${Number.isInteger(n)?n:n.toFixed(1)}%</span></div><div class="bar" role="meter" aria-label="${safe(label)} 剩余额度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${n}"><span class="fill" style="transform:scaleX(${n/100})"></span></div><div class="reset">${safe(resetText(row))}</div></div>`;}).join('');
+  $('pager').hidden=pages===1;$('page-label').textContent=`${pageIndex+1}/${pages}`;
+  const account=snapshot?.account,credits=[];
+  if(account?.promptCredits!=null)credits.push('Prompt '+account.promptCredits);if(account?.flowCredits!=null)credits.push('Flow '+account.flowCredits);
+  $('meta').textContent=credits.join(' / ');$('meta').hidden=!settings.credits||pages>1||!!refreshError;
+  $('notice').hidden=!refreshError;$('notice').textContent=refreshError?'刷新失败，显示上次数据':'';
+  $('bubble-mount').title=all.map(row=>`${row.title||row.label}：${row.remainingPercent}% ${resetText(row)}`).concat(credits).join('\n');
+  $('mode').textContent=settings.all?'按相同额度合并':'查看全部模型';$('auto').textContent=`自动刷新：${settings.auto?'开':'关'}`;$('credits').textContent=`Credits：${settings.credits?'显示':'隐藏'}`;$('motion').textContent=`交互动画：${settings.motion?'开':'关'}`;$('sound').textContent=`按压音效：${settings.sound?'开':'静音'}`;
+  $('show-quota').textContent=mode==='quota'?'收起额度':'查看额度';
+}
+function accept(value:unknown){if(!value||typeof value!=='object'||typeof (value as Snapshot).ok!=='boolean')throw Error('额度服务返回格式无效');const next=value as Snapshot;if(!next.ok&&snapshot?.ok)refreshError=next.error||'读取失败';else{snapshot=next;refreshError='';}renderQuota();}
+async function refresh(){
+  if(refreshing)return;refreshing=true;lastAttempt=Date.now();renderQuota();
+  try{if(native)accept(await native.quota());else if(standalone){if(location.protocol==='file:')throw Error('请从插件或本机预览服务打开');const response=await fetch(demo?'/__neko_demo':'/__neko_snapshot',{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!response.ok)throw Error('读取失败');accept(await response.json());}else{if(!connected)throw Error('插件宿主尚未连接');const response=await app.callServerTool({name:'refresh_quota',arguments:{}},{timeout:20000});accept(response.structuredContent);}}
+  catch(error){const text=error instanceof Error?error.message:'读取失败';if(snapshot?.ok)refreshError=text;else snapshot={ok:false,error:text,fetchedAt:new Date().toISOString(),groups:[],models:[]};}
+  finally{refreshing=false;renderQuota();}
+}
+function schedule(){clearInterval(refreshTimer);if(settings.auto)refreshTimer=window.setInterval(()=>{if(!document.hidden&&Date.now()-lastAttempt>=(!snapshot?.ok||refreshError?5000:60000))void refresh();},5000);}
+const motion=()=>settings.motion&&!matchMedia('(prefers-reduced-motion:reduce)').matches;
+function cancelAnimations(){for(const animation of animations)animation.cancel();animations.length=0;}
+function animate(element:HTMLElement,frames:Keyframe[],duration:number,delay=0){if(!motion())return;animations.push(element.animate(frames,{duration,delay,easing:'cubic-bezier(.25,.1,.25,1)',fill:'both'}));}
+function renewTtl(delay=0){
+  clearTimeout(sceneTimer);clearTimeout(resetTimer);displayFixedTime=false;sceneStarted=Date.now()+delay;sceneDeadline=sceneStarted+SOURCE.ttl;renderQuota();
+  resetTimer=window.setTimeout(()=>{if(mode==='quota'){displayFixedTime=true;renderQuota();}},delay+2000);
+  sceneTimer=window.setTimeout(()=>{if(menuOpen||held){renewTtl();return;}hideScene();},delay+SOURCE.ttl);
+}
+function openScene(next:'quota'|'quote'){
+  const wasHidden=mode==='hidden';sceneEpoch++;clearTimeout(closeTimer);cancelAnimations();mode=next;$('viewport').dataset.scene=next;$('quote').hidden=next!=='quote';
+  if(next==='quote'){
+    const min=rows().length?Math.min(...rows().map(row=>row.remainingPercent)):null;
+    const choices=min===null?['等我连上 Antigravity，\n再帮你盯额度。']:min<20?['等重置以后，\n再一起开工喵。','戳我也变不出额度喵。']:['额度我看着，\n你专心把事情做好。','嗯？又来看本喵了？','慢慢来，我在这儿。'];
+    $('quote').textContent=choices[quoteIndex++%choices.length];
+  }
+  if(wasHidden){for(const [id,delay] of [['tail-near',0],['tail',130],['bubble',260]] as const)animate($(id),[{opacity:0,transform:'scale(.7)'},{opacity:1,transform:'scale(1)'}],200,delay);animate($('scene'),[{opacity:0},{opacity:1}],160,360);}
+  else{const target=next==='quote'?$('quote'):$('scene');animate(target,[{opacity:0},{opacity:1}],160);}
+  renewTtl(motion()?(wasHidden?SOURCE.openDuration:160):0);renderQuota();if(wasHidden&&next==='quota')void refresh();
+}
+function hideScene(){
+  if(mode==='hidden')return;const epoch=++sceneEpoch;clearTimeout(sceneTimer);clearTimeout(resetTimer);cancelAnimations();
+  animate($('scene'),[{opacity:1},{opacity:0}],160);
+  for(const [id,delay] of [['bubble',100],['tail',200],['tail-near',300]] as const)animate($(id),[{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.7)'}],180,delay);
+  closeTimer=window.setTimeout(()=>{if(epoch!==sceneEpoch)return;mode='hidden';$('viewport').dataset.scene='hidden';cancelAnimations();renderQuota();},motion()?510:0);
+}
+function clickCharacter(){if(mode==='hidden')openScene('quota');else if(mode==='quote')openScene('quota');else renewTtl();}
+function nextScene(){if(mode==='quota')openScene('quote');else if(mode==='quote')hideScene();}
+
+// [FIX 2026.11.29] 使用原创轻柔啵声；按下和回弹独立播放，回弹等待按下结束后 60ms。
+let audio:AudioContext|undefined,buffers:Promise<{press:AudioBuffer;release:AudioBuffer}>|undefined,audioEpoch=0,pressStarted=0;
+const nodes:AudioBufferSourceNode[]=[];
+function stopSound(){audioEpoch++;for(const node of nodes)try{node.stop();}catch{}nodes.length=0;}
+async function prepareAudio(){
+  audio??=new AudioContext();await audio.resume();
+  buffers??=Promise.all(['press','release'].map(async name=>{const base64=($(name+'-clip') as HTMLAudioElement).getAttribute('src')!.split(',')[1];const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));return audio!.decodeAudioData(bytes.buffer);})).then(([press,release])=>({press,release}));
+  return buffers;
+}
+function startClip(buffer:AudioBuffer,when:number){if(!audio||!settings.sound)return;const source=audio.createBufferSource(),gain=audio.createGain();gain.gain.value=settings.volume;source.buffer=buffer;source.connect(gain);gain.connect(audio.destination);source.start(when);nodes.push(source);source.onended=()=>{const index=nodes.indexOf(source);if(index>=0)nodes.splice(index,1);};}
+function pressSound(){stopSound();if(!settings.sound||settings.volume<=0)return;const epoch=audioEpoch;void prepareAudio().then(clips=>{if(epoch!==audioEpoch)return;pressStarted=audio!.currentTime;startClip(clips.press,pressStarted);}).catch(()=>{});}
+function releaseSound(){if(!settings.sound||settings.volume<=0)return;const epoch=audioEpoch;void prepareAudio().then(clips=>{if(epoch===audioEpoch)startClip(clips.release,Math.max(audio!.currentTime,pressStarted+clips.press.duration+.06));}).catch(()=>{});}
+// function positionMenu(){ // old: 缩放时反复跟随按钮，导致设置面板跳动
+function oldPositionMenu(){const r=$('menu-button').getBoundingClientRect(),menu=$('menu');menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.right-menu.offsetWidth))+'px';menu.style.top=Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,r.top))+'px';}
+// [FIX 2026.11.29] 设置使用非模态面板；缩放期间保持屏幕锚点，不随鼠标离开或焦点变化收起。
+let menuAnchor:{x:number;y:number}|undefined,settingsGesture=false;
+function positionMenu(){
+  const menu=$('menu'),r=$('menu-button').getBoundingClientRect();
+  const left=menuAnchor?menuAnchor.x-window.screenX:r.right-menu.offsetWidth;
+  const top=menuAnchor?menuAnchor.y-window.screenY:r.top;
+  menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,left))+'px';
+  menu.style.top=Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,top))+'px';
+  if(!menuAnchor){const box=menu.getBoundingClientRect();menuAnchor={x:window.screenX+box.left,y:window.screenY+box.top};}
+}
+function toggleMenu(open:boolean){
+  if(menuOpen===open)return;
+  const menu=$('menu') as HTMLDialogElement;menuOpen=open;
+  if(open){menu.hidden=false;menu.showPopover({source:$('menu-button')});positionMenu();renderQuota();}
+  else{menu.hidePopover();menu.hidden=true;menuAnchor=undefined;if(mode!=='hidden')renewTtl();}
+  $('viewport').dataset.menuOpen=String(open);$('menu-button').setAttribute('aria-expanded',String(open));
+  native?.settingsOpen?.(open);native?.passthrough(false);
+}
+// [FIX 2026.11.29] 从滑块内部开始的手势，即使在外面松开也不能触发外部点击关闭。
+document.addEventListener('pointerdown',event=>{settingsGesture=$('menu').contains(event.target as Node);},true);
+document.addEventListener('pointerup',()=>setTimeout(()=>{settingsGesture=false;},0),true);
+function applySettings(){applyLayout();renderQuota();save();}
+for(const [id,name] of [['scale','scale'],['bubble-scale','bubbleScale'],['volume','volume']] as const){$(id).addEventListener('input',()=>{const value=Number(($(id) as HTMLInputElement).value)/100;settings[name]=value;if(name!=='volume'&&mode==='hidden')openScene('quota');applySettings();});}
+for(const button of document.querySelectorAll<HTMLButtonElement>('[data-preset]'))button.addEventListener('click',()=>{settings.scale=Number(button.dataset.preset);if(mode==='hidden')openScene('quota');applySettings();});
+$('reset-size').addEventListener('click',()=>{settings.scale=settings.bubbleScale=1;applySettings();});
+for(const [id,name] of [['mode','all'],['auto','auto'],['credits','credits'],['motion','motion'],['sound','sound']] as const)$(id).addEventListener('click',()=>{settings[name]=!settings[name];pageIndex=0;if(name==='auto')schedule();if(name==='sound'&&!settings.sound)stopSound();applySettings();});
+$('show-quota').addEventListener('click',()=>{toggleMenu(false);mode==='quota'?hideScene():openScene('quota');});$('show-quote').addEventListener('click',()=>{toggleMenu(false);openScene('quote');});
+for(const id of ['refresh','refresh-menu'])$(id).addEventListener('click',event=>{event.stopPropagation();void refresh();if(mode!=='hidden')renewTtl();});
+for(const [id,delta] of [['previous',-1],['next',1]] as const)$(id).addEventListener('click',event=>{event.stopPropagation();const pages=Math.max(1,Math.ceil(rows().length/2));pageIndex=(pageIndex+delta+pages)%pages;renderQuota();renewTtl();});
+for(const id of ['bubble','tail','tail-near'])$(id).addEventListener('click',event=>{if((event.target as Element).closest('button,input')&&event.currentTarget!==event.target)return;nextScene();});
+$('menu-button').addEventListener('click',event=>{event.stopPropagation();toggleMenu(!menuOpen);});$('close-menu').addEventListener('click',()=>toggleMenu(false));
+for(const side of ['left','right'])$('dock-'+side).addEventListener('click',()=>{native?.dock(side);$('facing').style.setProperty('--facing',side==='left'?'-1':'1');toggleMenu(false);});
+document.addEventListener('click',event=>{if(menuOpen&&!settingsGesture&&!$('menu').contains(event.target as Node)&&!$('menu-button').contains(event.target as Node))toggleMenu(false);});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')toggleMenu(false);});
+$('character').addEventListener('contextmenu',event=>{event.preventDefault();toggleMenu(true);});
+let pointer:number|undefined,x=0,y=0,lastX=0,lastY=0,moved=false;
+$('character').addEventListener('pointerdown',event=>{if(event.button!==0)return;pointer=event.pointerId;held=true;moved=false;suppressClick=false;x=lastX=event.screenX;y=lastY=event.screenY;native?.hold?.(true);native?.passthrough(false);$('character').setPointerCapture(pointer);$('pose').classList.add('pressed');pressSound();});
+$('character').addEventListener('pointermove',event=>{if(pointer!==event.pointerId)return;const dx=event.screenX-x,dy=event.screenY-y;if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;moved=true;$('character').classList.add('dragging');native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;});
+function release(cancelled=false){
+  if(pointer===undefined)return;pointer=undefined;held=false;$('pose').classList.remove('pressed');$('character').classList.remove('dragging');
+  if(cancelled)stopSound();else releaseSound();
+  if(moved){native?.finishMove();$('move-status').textContent='位置已记住';}else if(!cancelled)clickCharacter();
+  native?.hold?.(false);suppressClick=true;setTimeout(()=>{suppressClick=false;},0);
+}
+$('character').addEventListener('pointerup',()=>release());$('character').addEventListener('pointercancel',()=>release(true));$('character').addEventListener('lostpointercapture',()=>release(true));
+$('character').addEventListener('click',()=>{if(suppressClick)return;pressSound();releaseSound();clickCharacter();});
+$('character').addEventListener('keydown',event=>{const moves:Record<string,[number,number]>={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,-15],ArrowDown:[0,15]};if(moves[event.key]){event.preventDefault();native?.moveBy(...moves[event.key]);native?.finishMove();$('move-status').textContent='已用方向键移动挂件';}});
+function characterPixel(clientX:number,clientY:number){
+  const image=$('character-art') as HTMLImageElement;if(!image.complete||!image.naturalWidth)return false;
+  if(!alpha){alpha=document.createElement('canvas');alpha.width=image.naturalWidth;alpha.height=image.naturalHeight;alpha.getContext('2d',{willReadFrequently:true})!.drawImage(image,0,0);}
+  const r=image.getBoundingClientRect(),fit=Math.min(r.width/image.naturalWidth,r.height/image.naturalHeight),width=image.naturalWidth*fit,height=image.naturalHeight*fit;
+  let u=(clientX-r.left-(r.width-width)/2)/width;const v=(clientY-r.top-(r.height-height)/2)/height;
+  if(u<0||u>=1||v<0||v>=1)return false;if($('facing').style.getPropertyValue('--facing')==='-1')u=1-u;
+  return alpha.getContext('2d')!.getImageData(Math.min(alpha.width-1,Math.floor(u*alpha.width)),Math.floor(v*alpha.height),1,1).data[3]>12;
+}
+if(native){
+  document.addEventListener('pointermove',event=>{if(held)return;if(menuOpen){native.passthrough(false);return;}const target=document.elementFromPoint(event.clientX,event.clientY);let hit=!!target?.closest('.scene,.quote,.bubble-path,.dot,.menu-button,.menu');if(target?.closest('.character'))hit=characterPixel(event.clientX,event.clientY);native.passthrough(!hit);});
+  native.onFacing?.(side=>$('facing').style.setProperty('--facing',side==='right'?'-1':'1'));
+  native.onShown(()=>{if(settings.auto&&Date.now()-lastAttempt>5000)void refresh();});
+}
+window.addEventListener('resize',()=>applyLayout(false));
+app.ontoolresult=result=>{if(result.structuredContent&&typeof result.structuredContent.ok==='boolean')try{accept(result.structuredContent);}catch{}};
+app.onhostcontextchanged=context=>{if(context.theme)applyDocumentTheme(context.theme);if(context.styles?.variables)applyHostStyleVariables(context.styles.variables);};
+async function boot(){
+  if(native)document.body.classList.add('desktop-mode');
+  $('preview-label').hidden=!demo;applyLayout(false);renderQuota();
+  if(native){try{Object.assign(settings,validSettings(await native.state()));}catch{}}
+  else if(!standalone){try{await app.connect(undefined,{timeout:10000});connected=true;const saved=await app.callServerTool({name:'get_widget_settings',arguments:{}},{timeout:5000});Object.assign(settings,validSettings(saved.structuredContent));}catch{snapshot={ok:false,error:'插件宿主未连接，请重新打开挂件',fetchedAt:new Date().toISOString(),groups:[],models:[]};}}
+  applyLayout();renderQuota();schedule();if(standalone||connected)await refresh();
+}
+void boot();

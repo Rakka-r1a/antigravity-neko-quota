@@ -1,0 +1,221 @@
+"""猫娘额度：只读取本机 Antigravity 服务，不调用生成模型。"""
+from __future__ import annotations
+
+import datetime as dt
+import ipaddress
+import json
+import math
+import os
+import re
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+_cached_endpoint: tuple[str, str] | None = None
+_discovery_at = 0.0
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _local_address(address: str) -> str:
+    value = address if "://" in address else "http://" + address
+    parsed = urllib.parse.urlsplit(value)
+    host = parsed.hostname or ""
+    if host != "localhost":
+        try:
+            if not ipaddress.ip_address(host).is_loopback:
+                raise ValueError("仅允许连接本机 Antigravity 服务")
+        except ValueError:
+            raise ValueError("仅允许连接本机 Antigravity 服务") from None
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or not parsed.port:
+        raise ValueError("本机服务地址格式无效")
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _status(address: str, csrf: str) -> dict[str, Any]:
+    url = _local_address(address) + "/exa.language_server_pb.LanguageServerService/GetUserStatus"
+    req = urllib.request.Request(url, data=b"{}", headers={
+        "Content-Type": "application/json", "x-codeium-csrf-token": csrf,
+    }, method="POST")
+    with _opener.open(req, timeout=2) as response:
+        data = json.load(response)
+    if not isinstance(data, dict) or not isinstance(data.get("userStatus"), dict):
+        raise ValueError("本机服务未返回账号状态")
+    return data
+
+
+def _process_is_antigravity_ls(pid: int) -> bool:
+    # [FIX 2026.11.28] 校验发现文件仍属于正在运行的语言服务，避免读取重启后的陈旧端口。
+    if os.name != "nt" or not isinstance(pid, int) or pid <= 0:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    try:
+        size = wintypes.DWORD(32768)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if not kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            return False
+        image = buffer.value.lower()
+        return "antigravity" in image and Path(image).name.startswith("language_server")
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _discover_from_daemon() -> list[tuple[str, str]]:
+    # [FIX 2026.11.28] Antigravity 2.35 的令牌通过环境传递，不再出现在进程参数中。
+    directory = Path.home() / ".gemini" / "antigravity" / "daemon"
+    try:
+        files = sorted(directory.glob("hub_*.json"), key=lambda file: file.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    candidates = []
+    for file in files[:50]:
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+            port, token = data.get("httpPort"), data.get("csrfToken")
+            if (isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536
+                    and isinstance(token, str) and token and _process_is_antigravity_ls(data.get("pid"))):
+                candidates.append((f"127.0.0.1:{port}", token))
+        except (OSError, ValueError, AttributeError):
+            continue
+    return candidates
+
+
+def _discover() -> list[tuple[str, str]]:
+    candidates = _discover_from_daemon()
+    if candidates:
+        return candidates
+    # [FIX 2026.11.28] 按实际监听端口发现服务；扩展服务端口不等于语言服务端口。
+    if os.name != "nt":
+        return []
+    script = (
+        "Get-CimInstance Win32_Process -Filter \"Name like 'language_server%'\" "
+        "| Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
+    )
+    options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    try:
+        out = subprocess.check_output(["powershell", "-NoProfile", "-Command", script],
+            stderr=subprocess.DEVNULL, timeout=6, **options)
+        processes = json.loads(out.decode("utf-8-sig")) if out.strip() else []
+        if isinstance(processes, dict):
+            processes = [processes]
+        if not processes:
+            return []
+        netstat = subprocess.check_output(["netstat", "-ano", "-p", "tcp"],
+            stderr=subprocess.DEVNULL, timeout=4, **options).decode("ascii", errors="ignore")
+        ports: dict[int, list[str]] = {}
+        for line in netstat.splitlines():
+            fields = line.split()
+            if len(fields) == 5 and fields[0] == "TCP" and fields[2].endswith(":0"):
+                try:
+                    ports.setdefault(int(fields[4]), []).append(fields[1].rsplit(":", 1)[1])
+                except ValueError:
+                    continue
+        candidates = []
+        for proc in processes:
+            cmd = proc.get("CommandLine") or ""
+            if "antigravity" not in cmd.lower():
+                continue
+            token = re.search(r'--csrf_token(?:=|\s+)["\']?([^\s"\']+)', cmd)
+            if not token:
+                continue
+            direct = re.search(r"--(?:server_port|port)(?:=|\s+)(\d+)", cmd)
+            proc_ports = ([direct.group(1)] if direct else []) + ports.get(proc["ProcessId"], [])
+            for port in dict.fromkeys(proc_ports):
+                if port != "0":
+                    candidates.append((f"127.0.0.1:{port}", token.group(1)))
+        return candidates
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def countdown(reset: str, now: dt.datetime) -> str:
+    try:
+        target = dt.datetime.fromisoformat(reset.replace("Z", "+00:00"))
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=dt.timezone.utc)
+        minutes = max(0, math.ceil((target - now).total_seconds() / 60))
+        if not minutes:
+            return "等待额度更新"
+        days, rem = divmod(minutes, 1440)
+        hours, mins = divmod(rem, 60)
+        return (f"{days} 天 {hours} 小时" if days else f"{hours} 小时 {mins} 分" if hours else f"{mins} 分") + "后重置"
+    except (ValueError, TypeError):
+        return "未知重置时间"
+
+
+def normalize_status(raw: dict[str, Any], now: dt.datetime | None = None) -> dict[str, Any]:
+    now = now or dt.datetime.now(dt.timezone.utc)
+    us = raw.get("userStatus") or {}
+    plan = us.get("planStatus") or {}
+    models, pools = [], {}
+    for cfg in (us.get("cascadeModelConfigData") or {}).get("clientModelConfigs") or []:
+        quota = cfg.get("quotaInfo")
+        if not isinstance(quota, dict) or not quota:
+            continue
+        # [FIX 2026.11.28] protobuf JSON 会省略数值零；有重置时间时将省略值解释为耗尽。
+        value = quota.get("remainingFraction", 0 if quota.get("resetTime") else None)
+        try:
+            frac = float(value)
+            if not math.isfinite(frac):
+                continue
+        except (TypeError, ValueError):
+            continue
+        frac = min(1.0, max(0.0, frac))
+        label = str(cfg.get("label") or "未命名模型")
+        model_id = str((cfg.get("modelOrAlias") or {}).get("model") or label)
+        reset = str(quota.get("resetTime") or "")
+        item = dict(label=label, modelId=model_id, remainingFraction=frac,
+            remainingPercent=round(frac * 100, 1), resetTime=reset, resetCountdown=countdown(reset, now))
+        models.append(item)
+        # [FIX 2026.11.28] 同值只作显示合并，不能据此断言模型共享真实配额池。
+        family = next((name for name in ("Gemini", "Claude", "GPT") if name.lower() in label.lower()), label)
+        pools.setdefault((family, frac, reset), []).append(item)
+    groups = [dict(title=family, modelCount=len(items), modelsPreview=", ".join(i["label"] for i in items),
+        remainingFraction=frac, remainingPercent=round(frac*100, 1), resetTime=reset,
+        resetCountdown=countdown(reset, now), grouping="same-values")
+        for (family, frac, reset), items in pools.items()]
+    groups.sort(key=lambda x: (x["remainingFraction"], x["title"]))
+    return dict(ok=True, fetchedAt=now.isoformat(), account=dict(
+        name=us.get("name") or "Antigravity 用户", planName=(plan.get("planInfo") or {}).get("planName") or "Antigravity",
+        tierName=(us.get("userTier") or {}).get("name") or "",
+        promptCredits=plan.get("availablePromptCredits"), flowCredits=plan.get("availableFlowCredits")),
+        groups=groups, models=models)
+
+
+def fetch_quota_snapshot_v2() -> dict[str, Any]:
+    global _cached_endpoint, _discovery_at
+    explicit = (os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip(), os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip())
+    candidates = ([explicit] if all(explicit) else [])
+    if _cached_endpoint and _cached_endpoint not in candidates:
+        candidates.append(_cached_endpoint)
+    for address, token in candidates:
+        try:
+            result = normalize_status(_status(address, token))
+            _cached_endpoint = (address, token)
+            return result
+        except (OSError, ValueError):
+            pass
+    if time.monotonic() - _discovery_at > 10:
+        _discovery_at = time.monotonic()
+        for address, token in _discover():
+            if (address, token) in candidates:
+                continue
+            try:
+                result = normalize_status(_status(address, token))
+                _cached_endpoint = (address, token)
+                return result
+            except (OSError, ValueError):
+                continue
+    return dict(ok=False, error="未连接到 Antigravity。请打开并登录 Antigravity，然后点击刷新。",
+        fetchedAt=dt.datetime.now(dt.timezone.utc).isoformat(), groups=[], models=[])

@@ -1,0 +1,11 @@
+{
+  "name": "neko-quota",
+  "displayName": "Neko Quota 猫娘额度",
+  "description": "Q版猫娘陪伴与 Antigravity 剩余额度实时监控挂件：在侧边栏或对话中用思考气泡查看各模型配额百分比与重置倒计时。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开猫娘额度挂件看看还剩多少配额",
+    "刷新一下当前各模型的剩余额度",
+    "看看我的 Prompt Credits 和模型重置时间"
+  ]
+}

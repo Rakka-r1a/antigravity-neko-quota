@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gemini 猫娘额度</title>
+<style>
+:root{color-scheme:light;--ink:#745a98;--sub:#7d6b91;--bar:#aa95cd;--track:#eae4f3}
+*{box-sizing:border-box}html,body{padding:0;margin:0;background:transparent}
+body{display:flex;justify-content:center;align-items:flex-start;font-family:'Microsoft YaHei UI','Microsoft YaHei','Segoe UI',sans-serif;color:var(--ink)}
+button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #4685d4;outline-offset:3px}[hidden]{display:none!important}
+.viewport{position:relative;width:378px;height:378px;flex:none;overflow:visible}
+.canvas{position:absolute;left:0;top:0;width:378px;height:378px;transform-origin:0 0}
+.root{position:absolute;left:14px;top:14px;width:350px;height:350px}
+.pose,.facing{position:absolute;inset:0;width:350px;height:350px;transform-origin:50% 100%}
+.facing{transform:scaleX(var(--facing,1))}
+.bubble-mount{position:absolute;width:350px;height:239px;transform-origin:0 0;pointer-events:none;z-index:1}
+.bubble{position:absolute;inset:0;width:350px;height:239px;transform-origin:44.25% 36%}
+.bubble svg{position:absolute;inset:0;width:350px;height:239px;overflow:visible;pointer-events:none}
+.bubble-path{fill:#fff;stroke:var(--ink);stroke-width:4px;stroke-linejoin:round;stroke-linecap:round;pointer-events:visiblePainted;cursor:pointer}
+.scene{position:absolute;left:63px;top:22px;width:184px;height:115px;transform:scaleX(var(--facing,1));transform-origin:50% 50%;pointer-events:auto}
+.quota-content{height:115px;display:flex;flex-direction:column;justify-content:center}
+.bubble-header{height:16px;flex:none;display:grid;grid-template-columns:24px 1fr 24px;align-items:center}
+h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;color:var(--sub)}
+.refresh{grid-column:3;border:0;background:transparent;padding:0;width:20px;height:16px;display:grid;place-items:center;color:var(--sub)}
+.refresh svg{position:static;width:12px;height:12px;pointer-events:none}.refresh:disabled{opacity:.5;cursor:wait}
+.quota-list{display:flex;flex-direction:column;gap:4px;margin-top:1px;flex:none}
+.quota-item{height:46px;flex:none}.quota-row{height:25px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.quota-label{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px;color:#76638d;line-height:25px}
+.quota-percent{flex:none;font-family:'Segoe UI',sans-serif;font-size:24px;line-height:25px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink)}
+.quota-item[data-tier="mid"] .quota-percent{color:#aa6e1e}.quota-item[data-tier="low"] .quota-percent{color:#c35b75}
+.bar{height:4px;border-radius:2px;background:var(--track);margin-top:1px;overflow:hidden}.fill{display:block;height:4px;background:var(--bar);border-radius:2px;transform-origin:left}
+.quota-item[data-tier="mid"] .fill{background:#d6a143}.quota-item[data-tier="low"] .fill{background:#c35b75}
+.reset{height:15px;margin-top:1px;font-size:12px;line-height:15px;color:var(--sub);white-space:nowrap}
+.meta{position:absolute;top:116px;left:0;width:184px;text-align:center;font-size:8px;line-height:10px;color:var(--sub)}
+.empty{font-size:11px;line-height:17px;text-align:center;overflow-wrap:anywhere;margin:0}
+.notice{font-size:8px;line-height:10px;color:#b4566e;position:absolute;top:116px;left:0;width:184px;text-align:center}
+.quote{position:absolute;left:37px;top:18px;width:236px;height:134px;display:grid;place-items:center;padding:10px 17px;font-size:20px;line-height:25px;font-weight:700;text-align:center;white-space:pre-line;overflow-wrap:anywhere;transform:scaleX(var(--facing,1));transform-origin:center;pointer-events:auto;cursor:pointer}
+.dot{position:absolute;padding:0;border:4px solid var(--ink);border-radius:50%;background:#fff;transform-origin:center;cursor:pointer}
+.character{position:absolute;padding:0;border:0;line-height:0;background:transparent;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;z-index:2}
+.character img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none}
+.character.dragging{cursor:grabbing}
+.menu-button{position:absolute;z-index:3;border:0;border-radius:6px;background:#ede7f6;color:#79659a;padding:4px;display:grid;place-items:center;opacity:0;pointer-events:none;transform:scaleX(var(--facing,1))}
+.menu-button svg{width:100%;height:100%}.facing:has(.character:hover,.character:focus-visible,.menu-button:hover,.menu-button:focus-visible) .menu-button,[data-menu-open="true"] .menu-button{opacity:1;pointer-events:auto}
+.viewport[data-scene="hidden"] .bubble-mount,.viewport[data-scene="hidden"] .dot{visibility:hidden;pointer-events:none}
+.viewport[data-scene="hidden"] .bubble-path,.viewport[data-scene="hidden"] .scene,.viewport[data-scene="hidden"] .quote{pointer-events:none}
+.viewport[data-scene="quota"] .quote{display:none}.viewport[data-scene="quote"] .scene{display:none}
+.pager{position:absolute;top:116px;left:60px;width:64px;height:12px;display:flex;justify-content:center;align-items:center;gap:4px;font-size:8px;line-height:10px}
+.pager button{width:15px;height:12px;border:0;background:transparent;color:var(--ink);padding:0;font-size:11px;line-height:12px}
+/* [FIX 2026.11.28] 翻页放在源布局标题左侧预留的 24px 内，避免落到角色图层下面。 */
+.pager{top:0;left:0;width:24px;height:16px;gap:0}.pager button{width:12px;height:16px;line-height:16px}.pager span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.menu{margin:0;inset:auto;position:fixed;z-index:100;width:min(280px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;background:#fffcff;color:#51416b;border:1px solid #dfd1ec;border-radius:12px;padding:9px 8px;box-shadow:0 5px 18px #25193525;font-size:12px}
+.menu button{border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;padding:7px 9px;width:100%}.menu button:hover{background:#ede7f6}
+.menu .presets{display:flex;gap:4px}.menu .presets button{font-size:11px;text-align:center;background:#f2ecf8;padding:7px 2px}
+.setting{display:grid;grid-template-columns:1fr auto;gap:3px 8px;padding:7px 9px}.setting input{grid-column:1/-1;width:100%;margin:4px 0;accent-color:var(--ink)}.setting output{font-variant-numeric:tabular-nums}
+.menu hr{height:1px;border:0;background:#ece4f2;margin:7px 3px}.menu small{display:block;color:#90809d;font-size:9px;line-height:1.6;padding:7px 9px}
+.help{font-size:10px;line-height:1.5;color:#90809d;padding:3px 9px}
+.preview-label{position:fixed;top:2px;left:0;width:100%;text-align:center;font-size:10px;color:#ad7b30;pointer-events:none;z-index:99}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(prefers-reduced-motion:no-preference){[data-motion="true"] .pose{transition:transform .22s cubic-bezier(.34,1.56,.64,1)}[data-motion="true"] .pose.pressed{transform:scale(1.05,.88)}[data-motion="true"] .fill{transition:transform .3s ease}}
+@media(prefers-reduced-motion:reduce){.pose.pressed{transform:scale(1.01,.98)}}
+</style>
+</head>
+<body>
+<div id="preview-label" class="preview-label" hidden>外观演示数据</div>
+<main id="viewport" class="viewport" data-scene="hidden" data-motion="true" data-menu-open="false">
+ <div id="canvas" class="canvas"><div class="root"><div id="pose" class="pose"><div id="facing" class="facing">
+  <section id="bubble-mount" class="bubble-mount" aria-label="额度思考气泡"><div id="bubble" class="bubble">
+   <svg viewBox="0 0 350 239" aria-hidden="true"><path id="bubble-path" class="bubble-path" d="M 27,85 A 128,79 0 1 1 283,85 A 128,79 0 0 1 196,160 A 20,10 0 0 1 161,164 A 128,79 0 0 1 27,85 Z"/></svg>
+   <div id="scene" class="scene"><div class="quota-content"><header class="bubble-header"><h1>剩余额度</h1><button id="refresh" class="refresh" aria-label="刷新额度" title="立即刷新额度"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.5-1L20 9M4 15l2.4 3A7 7 0 0 0 18 17"/></svg></button></header><div id="quota-list" class="quota-list"></div></div><div id="meta" class="meta" hidden></div><div id="notice" class="notice" role="status" hidden></div><nav id="pager" class="pager" aria-label="模型明细翻页" hidden><button id="previous" aria-label="上一页">‹</button><span id="page-label"></span><button id="next" aria-label="下一页">›</button></nav></div>
+   <div id="quote" class="quote" hidden></div>
+  </div></section>
+  <button id="tail" class="dot" aria-label="切换台词或收起气泡"></button><button id="tail-near" class="dot" aria-label="切换台词或收起气泡"></button>
+  <button id="character" class="character" aria-label="猫娘：松开显示额度，拖动移动，方向键微调" title="点角色看额度；点气泡看语录，再点收起；拖动调整位置；右键设置"><img id="character-art" src="__CHARACTER_DATA_URI__" alt="无嘴巴、半闭眼的 Gemini 猫娘半身立绘" draggable="false"></button>
+  <button id="menu-button" class="menu-button" aria-label="挂件设置" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+ </div></div></div></div>
+ <div id="move-status" class="visually-hidden" aria-live="polite"></div>
+</main>
+<!-- old: aside 设置面板 -->
+<dialog id="menu" class="menu" popover="manual" aria-label="猫娘挂件设置" hidden>
+ <button id="show-quota">查看额度</button><button id="refresh-menu">刷新额度</button><button id="show-quote">换一句台词</button><hr>
+ <div class="presets"><button data-preset="0.8">小 · 80%</button><button data-preset="1">标准 · 100%</button><button data-preset="1.4">大 · 140%</button></div>
+ <label class="setting">人物大小<output id="scale-value">100%</output><input id="scale" type="range" min="60" max="250" step="10" value="100"></label>
+ <label class="setting">气泡大小<output id="bubble-scale-value">100%</output><input id="bubble-scale" type="range" min="60" max="250" step="10" value="100"></label>
+ <button id="reset-size">恢复标准比例</button><hr>
+ <button id="mode">查看全部模型</button><button id="auto">自动刷新：开</button><button id="credits">Credits：隐藏</button><button id="motion">交互动画：开</button><button id="sound">按压音效：开</button>
+ <label class="setting">音量<output id="volume-value">25%</output><input id="volume" type="range" min="0" max="100" value="25"></label>
+ <button id="dock-left">靠左下角</button><button id="dock-right">靠右下角</button><button id="close-menu">关闭设置</button>
+ <p class="help">可拖动角色；方向键微调。人物和气泡可分别缩放，气泡约 5 秒后自动收起。</p><small>猫娘额度 1.3.1<br>布局及交互移植：T7moris/GPT-Niang（MIT）<br>立绘：ApprenTice / ZipZipPipe 设计参考，AI 辅助改编（CC BY-NC-SA 4.0）</small>
+</dialog>
+<audio id="press-clip" src="data:audio/wav;base64,__PRESS_AUDIO_BASE64__" preload="none" hidden></audio><audio id="release-clip" src="data:audio/wav;base64,__RELEASE_AUDIO_BASE64__" preload="none" hidden></audio>
+<script type="module" src="./app-v3.ts"></script>
+</body></html>

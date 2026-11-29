@@ -1,0 +1,90 @@
+# Antigravity Neko Quota
+
+English | [中文](README.md)
+
+A Gemini catgirl quota companion for Antigravity. It appears near the host window's bottom-left corner, reads quota in the background, and shows a thought bubble when you release the character after a click.
+
+![Companion showing explicitly labeled demo data](docs/quota-demo.png)
+
+> The screenshot uses demo data, not a real account. Character art and screenshots have a different license from the code.
+
+## Features
+
+- Transparent chibi bust with no mouth, half-lidded eyes and restrained highlights.
+- Follows the Antigravity window; drag, dock left/right, and remember position and facing.
+- Squash on press, bounce on release, with original soft pop sounds, mute and volume controls.
+- Separate character and bubble scaling from 60% to 250%, preserving the upstream oval proportions. The complete canvas shrinks uniformly when the host is too small.
+- Release the character to show quota. Click the bubble to switch to a quote, then click again to hide. The bubble closes automatically after about five seconds.
+- Compact grouping of models with identical quota and reset timestamps; full model pagination is available. Display grouping does not establish that models share a real quota pool.
+- Refreshes every 60 seconds by default, retrying failed connections every five seconds. Failed reads show a connection error or explicitly marked last-known data, never invented quota.
+- Right-click the character or use its settings button. Settings stay open when the pointer leaves, focus changes or a slider drag ends outside; close explicitly, press Esc, or deliberately click outside.
+- Also exposes an MCP Apps view for supported Antigravity chat/sidebar surfaces.
+
+## Install on Windows
+
+Requirements: Antigravity installed and signed in, Python 3.10+, Node.js 22.12+, and Git. `python`, `npm` and `git` must work in your terminal.
+
+Run in PowerShell. The target directory must not already exist:
+
+```powershell
+git clone https://github.com/Rakka-r1a/antigravity-neko-quota.git "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
+Set-Location "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
+npm ci --omit=dev
+```
+
+Reopen Antigravity and ensure the local `neko-quota` plugin is enabled. The native companion starts when its MCP server loads. You can also ask Antigravity to open the catgirl quota widget.
+
+A prebuilt page is committed, so regular installation requires no build. npm downloads the Electron runtime during installation; no frontend development server is needed to run the companion.
+
+For the MCP view alone, skip Electron installation and set `NEKO_DISABLE_DESKTOP=1` in the MCP server environment. If `python` cannot be found, set `command` in `mcp_config.json` to the full Python executable path.
+
+### Update
+
+For a Git installation, run `git pull --ff-only` and `npm ci --omit=dev` in the plugin directory, then reopen Antigravity. Settings are stored separately and need not be cleared. If an existing installation is not a Git checkout, inspect the new version in a separate directory rather than overwriting local changes.
+
+## Preview and development
+
+```powershell
+npm ci
+npm run build
+python preview.py
+```
+
+Open the randomly allocated loopback URL printed in the terminal. The plain URL reads real local quota; add `?demo=1` for explicitly labeled sample data. The bubble starts hidden: click the character to open it. A regular browser preview does not provide native desktop dragging or host tracking. Double-clicking source HTML is not a complete plugin preview.
+
+```powershell
+npm test
+$env:CHROME_PATH = 'C:\path\to\chrome.exe'
+npm run test:ui
+```
+
+The Python suite checks quota parsing, loopback restrictions, settings validation and the actual stdio MCP protocol. Headless Chromium checks press/release, timed hiding, scaling, settings gestures, pagination and mirroring. `CHROME_PATH` may also point to Edge. Tests use isolated temporary state instead of your settings.
+
+| Path | Purpose |
+| --- | --- |
+| `server.py`, `quota_backend.py` | stdio MCP and local quota retrieval |
+| `desktop/`, `desktop_start.py` | Transparent window, host tracking, isolated bridge |
+| `src/`, `build.cjs` | UI sources and reproducible build |
+| `ui/app-v3.html` | Prebuilt page with embedded image, audio and script |
+| `assets/` | Character, original audio and attribution |
+
+## Local data and privacy
+
+- Queries the local Antigravity `GetUserStatus` endpoint; does not call a generation model or require another paid API.
+- Obtains the loopback port and CSRF token from host-provided environment or current language-server discovery files. Tokens are not sent to the renderer or committed. Account status is used for local presentation / MCP responses.
+- No telemetry, uploads or cloud synchronization. No CDN images, audio or scripts are loaded at runtime.
+- Settings and native logs use `PLUGIN_DATA`, falling back to `%USERPROFILE%\.gemini\antigravity\plugin_data\neko-quota`. Browser previews use their own localStorage.
+- To reuse Electron, set `NEKO_ELECTRON`, or write `{"electron":"C:/path/to/electron.exe"}` into `runtime.json` in the data directory. Keep this private configuration out of Git.
+
+## Compatibility and limits
+
+Native tracking is currently Windows-only. It depends on Antigravity's local endpoint, plugin discovery and window process name. These are not stable public APIs and may need adaptation after host updates. A disconnected state is shown explicitly. The page targets modern Chromium; native behavior on other operating systems has not been tested.
+
+Bottom-left means the **Antigravity window's client area**, not a permanently topmost desktop pet. With multiple host instances, it prioritizes the visible/active main window; there is no account or window picker. Reopen the plugin/host after changing running native code.
+
+## Credits and licenses
+
+- **Code, documentation and original pop sounds: MIT**, see [LICENSE](LICENSE).
+- Fixed canvas, bubble geometry, independent scaling and interactions are ported/adapted from [T7moris/GPT-Niang](https://github.com/T7moris/GPT-Niang), commit `6d7dd765ba4703ad5332e252f6420bdf1e88b3be`. Its MIT notices are retained. No dragon character art or upstream audio is shipped. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Character art and screenshots containing it: CC BY-NC-SA 4.0**. Character design reference: ZipZipPipe; chibi reference: ApprenTice. This is an AI-assisted derivative, not an official Google character. Preserve attribution, use noncommercially, and share adaptations under the same license. See [assets/ATTRIBUTION.md](assets/ATTRIBUTION.md).
+- Full licenses for modules embedded in the prebuilt UI: [docs/BUNDLED_LICENSES.txt](docs/BUNDLED_LICENSES.txt).

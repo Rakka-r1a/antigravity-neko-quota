@@ -1,0 +1,27 @@
+{
+  "version": "1.4.0",
+  "files": {
+    "server.py": "f92a7515a0a683b8671c398739a8a5a76880bcb829074ee4998098c4f36ea1a1",
+    "quota_backend.py": "1b5d4b34fdeb08c3c6fbf3cb3605cc1c7627464c8a0bddcb4407f4cfdbc7929b",
+    "desktop_start.py": "6ef7a6174d46786ddce6c8445f7e1676086c39d70029576f462ba6df0ff5f2a5",
+    "update_backend.py": "0cb040b991cbd3069bcb5e6a8c7057e9284c50b3aee3398ffa9626655e532001",
+    "preview.py": "82d5f52388c19204d3b123db62eb4f54a5a9137d66c50657768fb36563ad6a25",
+    "plugin.json": "ba9ffb8b81534978c5cfad8216e87921a14fe0c8cee7b2812777520a15577d6d",
+    "mcp_config.json": "90575c949cb1d547f8260e80a7bf913e5e1dcf63d0a0987622173f5b90f61f55",
+    "package.json": "a51bfb4c40fa8c78a1f50a2497507ca4fa70a060df01fbe6e085bce0ca9170dc",
+    "package-lock.json": "d0ce715e3f2390b5e5aa88809df00a7c0ef5d04d2770bb28d93651350e06d127",
+    "LICENSE": "9c9465f3eddd0ffc64acdfc63a7420fcb547eb1d627411f77d4c3d127552b2c7",
+    "THIRD_PARTY_NOTICES.md": "94f665eefc3a081ebe5d69147e0e10af75db25e0680b864230cb4990636f8194",
+    "desktop/main.cjs": "407b3ff8468614412b0f38c1295e3733f643d1f42b099cebf4480e911ae67cf9",
+    "desktop/preload.cjs": "980925b33d90a9ecba04e864816dc579d8fcf1ce036b50a72423b7976c0e725f",
+    "desktop/geometry.cjs": "05565b91463da47ee23941096959d082afdb45a8ef492cf0fb8450c0495f23e8",
+    "desktop/worker.py": "ea85d081e1c3df30dd7a366dae7275dcd3bc74f796615a45c1f911d980db1b83",
+    "ui/app-v3.html": "d98bf02ca2d4e73985c075947f6ddd0403c7d5682d05cd26f16570301d0abe46",
+    "assets/logo.svg": "827cebe4a85ba45a172d0b0c9253fd32d5dc7171542cfaea170128eeeeed8c69",
+    "assets/press-pop.wav": "08761be5fb4aafb89c506d12e3188d159010ee2f4e1f266e3a71d0af4d547d02",
+    "assets/release-pop.wav": "0c5f871f2d26ece78d6b1a5d471a9630e535804ca1d6e6025ec789a18eb88f5c",
+    "assets/gemini-bust-v4.png": "a8e3bf3273c101ecc1db67ee2605505ec24e1d93502d2a4abd0a2c43199c619a",
+    "assets/ATTRIBUTION.md": "c1e5846dbfcbcad506b3e4904c94e7b532ed1fa1b200e791fa0ebe38d38462f6",
+    "docs/BUNDLED_LICENSES.txt": "5b727a4f00cad19ed177ae9238ac3f3a4b581bb7fbc1b7749e65d6cd707a4923"
+  }
+}

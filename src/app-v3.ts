@@ -4,14 +4,16 @@ import {SOURCE,layout} from './source-layout';
 // [FIX 2026.11.28] 按龙娘源码移植画布与状态机；V1.2 源文件和安装页面均保留。
 type Item={title?:string;label?:string;remainingPercent:number;resetTime:string;resetCountdown?:string;modelCount?:number;modelsPreview?:string};
 type Snapshot={ok:boolean;error?:string;fetchedAt:string;groups:Item[];models:Item[];account?:{planName?:string;promptCredits?:number|null;flowCredits?:number|null}};
-type Settings={scale:number;bubbleScale:number;auto:boolean;all:boolean;credits:boolean;motion:boolean;sound:boolean;volume:number};
-type Bridge={quota:()=>Promise<Snapshot>;state:()=>Promise<unknown>;save:(s:unknown)=>Promise<unknown>;moveBy:(x:number,y:number)=>void;finishMove:()=>void;dock:(side:string)=>void;resize:(size:unknown)=>void;passthrough:(ignore:boolean)=>void;hold?:(held:boolean)=>void;settingsOpen?:(open:boolean)=>void;onShown:(fn:()=>void)=>void;onFacing?:(fn:(side:string)=>void)=>void;restart?:()=>Promise<unknown>};
+type Settings={scale:number;bubbleScale:number;auto:boolean;all:boolean;credits:boolean;motion:boolean;sound:boolean;autoUpdate:boolean;volume:number};
+type Bridge={quota:()=>Promise<Snapshot>;state:()=>Promise<unknown>;save:(s:unknown)=>Promise<unknown>;moveBy:(x:number,y:number)=>void;finishMove:()=>void;dock:(side:string)=>void;resize:(size:unknown)=>void;passthrough:(ignore:boolean)=>void;hold?:(held:boolean)=>void;checkUpdate?:()=>Promise<UpdateInfo>;installUpdate?:()=>Promise<UpdateInfo>;restart?:()=>void;onPointer?:(fn:(p:{x:number;y:number})=>void)=>void;settingsOpen?:(open:boolean)=>void;onShown:(fn:()=>void)=>void;onFacing?:(fn:(side:string)=>void)=>void};
+type UpdateInfo={ok:boolean;currentVersion?:string;latestVersion?:string;available?:boolean;canInstall?:boolean;installed?:boolean;message?:string};
+const VERSION='1.4.0';
 const native=(window as Window&{nekoDesktop?:Bridge}).nekoDesktop;
 const standalone=window.parent===window;
 const query=new URLSearchParams(location.search),demo=standalone&&query.get('demo')==='1';
-const app=new App({name:'Neko Quota',version:'1.3.1'},{});
+const app=new App({name:'Neko Quota',version:'1.4.0'},{});
 const $=(id:string)=>document.getElementById(id)!;
-const settings:Settings={scale:1,bubbleScale:1,auto:true,all:false,credits:false,motion:true,sound:true,volume:.25};
+const settings:Settings={scale:1,bubbleScale:1,auto:true,all:false,credits:false,motion:true,sound:true,autoUpdate:false,volume:.25};
 let snapshot:Snapshot|null=null,refreshError='',refreshing=false,connected=false,lastAttempt=0;
 let mode:'hidden'|'quota'|'quote'='hidden',sceneEpoch=0,sceneStarted=0,sceneDeadline=0,sceneTimer:number|undefined,resetTimer:number|undefined,closeTimer:number|undefined,refreshTimer:number|undefined;
 let pageIndex=0,quoteIndex=0,menuOpen=false,held=false,suppressClick=false,displayFixedTime=false;
@@ -24,7 +26,7 @@ const pct=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?Math.max(0,Math.m
 function validSettings(value:unknown):Partial<Settings>{
   if(!value||typeof value!=='object')return {};
   const source=value as Record<string,unknown>,result:Record<string,unknown>={};
-  for(const name of ['auto','all','credits','motion','sound'])if(typeof source[name]==='boolean')result[name]=source[name];
+  for(const name of ['auto','all','credits','motion','sound','autoUpdate'])if(typeof source[name]==='boolean')result[name]=source[name];
   for(const name of ['scale','bubbleScale'])if(typeof source[name]==='number'&&Number.isFinite(source[name])&&source[name]>=.6&&source[name]<=2.5)result[name]=Math.round(source[name]*10)/10;
   if(typeof source.volume==='number'&&Number.isFinite(source.volume))result.volume=Math.max(0,Math.min(1,source.volume));
   return result;
@@ -140,7 +142,8 @@ function releaseSound(){if(!settings.sound||settings.volume<=0)return;const epoc
 // function positionMenu(){ // old: 缩放时反复跟随按钮，导致设置面板跳动
 function oldPositionMenu(){const r=$('menu-button').getBoundingClientRect(),menu=$('menu');menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.right-menu.offsetWidth))+'px';menu.style.top=Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,r.top))+'px';}
 // [FIX 2026.11.29] 设置使用非模态面板；缩放期间保持屏幕锚点，不随鼠标离开或焦点变化收起。
-let menuAnchor:{x:number;y:number}|undefined,settingsGesture=false;
+// let menuAnchor:{x:number;y:number}|undefined,settingsGesture=false; // old: 离开后一直保持打开
+let menuAnchor:{x:number;y:number}|undefined,settingsGesture=false,menuDismiss:number|undefined,keyboardMenu=false; // [FIX 2026.11.29] 鼠标离开后延迟关闭，拖动与键盘操作除外。
 function positionMenu(){
   const menu=$('menu'),r=$('menu-button').getBoundingClientRect();
   const left=menuAnchor?menuAnchor.x-window.screenX:r.right-menu.offsetWidth;
@@ -150,16 +153,61 @@ function positionMenu(){
   if(!menuAnchor){const box=menu.getBoundingClientRect();menuAnchor={x:window.screenX+box.left,y:window.screenY+box.top};}
 }
 function toggleMenu(open:boolean){
-  if(menuOpen===open)return;
+  if(menuOpen===open)return;clearTimeout(menuDismiss);menuDismiss=undefined;
   const menu=$('menu') as HTMLDialogElement;menuOpen=open;
-  if(open){menu.hidden=false;menu.showPopover({source:$('menu-button')});positionMenu();renderQuota();}
+  if(open){keyboardMenu=lastInput==='keyboard';lastMenuPointer=undefined;menu.hidden=false;menu.showPopover({source:$('menu-button')});positionMenu();renderQuota();}
   else{menu.hidePopover();menu.hidden=true;menuAnchor=undefined;if(mode!=='hidden')renewTtl();}
   $('viewport').dataset.menuOpen=String(open);$('menu-button').setAttribute('aria-expanded',String(open));
   native?.settingsOpen?.(open);native?.passthrough(false);
 }
 // [FIX 2026.11.29] 从滑块内部开始的手势，即使在外面松开也不能触发外部点击关闭。
-document.addEventListener('pointerdown',event=>{settingsGesture=$('menu').contains(event.target as Node);},true);
-document.addEventListener('pointerup',()=>setTimeout(()=>{settingsGesture=false;},0),true);
+// document.addEventListener('pointerdown',event=>{settingsGesture=$('menu').contains(event.target as Node);},true); // old: 只拦截外部点击
+// document.addEventListener('pointerup',()=>setTimeout(()=>{settingsGesture=false;},0),true); // old: 松开不检查鼠标位置
+// [FIX 2026.11.29] 离开面板与按钮 450ms 后收起；回到面板取消，拖动松开后才重新判断。
+let lastInput:'pointer'|'keyboard'='pointer',lastMenuPointer:{x:number;y:number}|undefined;
+function menuPointer(point:{x:number;y:number}){
+  // [FIX 2026.11.29] 键盘操作后鼠标不动保持打开，真正移动鼠标才恢复离开检测。
+  if(keyboardMenu){const moved=lastMenuPointer&&Math.hypot(point.x-lastMenuPointer.x,point.y-lastMenuPointer.y)>2;lastMenuPointer=point;if(!moved)return;keyboardMenu=false;}
+  lastMenuPointer=point;if(!menuOpen)return;
+  const inside=[$('menu'),$('menu-button')].some(element=>{const r=element.getBoundingClientRect();return point.x>=r.left-6&&point.x<=r.right+6&&point.y>=r.top-6&&point.y<=r.bottom+6;});
+  if(inside||settingsGesture){clearTimeout(menuDismiss);menuDismiss=undefined;return;}
+  if(menuDismiss===undefined)menuDismiss=window.setTimeout(()=>{menuDismiss=undefined;if(!settingsGesture)toggleMenu(false);},450);
+}
+document.addEventListener('pointerdown',event=>{lastInput='pointer';keyboardMenu=false;settingsGesture=$('menu').contains(event.target as Node);if(settingsGesture){clearTimeout(menuDismiss);menuDismiss=undefined;}},true);
+document.addEventListener('pointerup',()=>setTimeout(()=>{settingsGesture=false;if(lastMenuPointer)menuPointer(lastMenuPointer);},0),true);
+document.addEventListener('pointercancel',()=>{settingsGesture=false;if(lastMenuPointer)menuPointer(lastMenuPointer);},true);
+document.addEventListener('pointermove',event=>{lastInput='pointer';keyboardMenu=false;menuPointer({x:event.clientX,y:event.clientY});},true);
+document.documentElement.addEventListener('pointerleave',()=>menuPointer({x:-100,y:-100}));
+document.addEventListener('keydown',()=>{lastInput='keyboard';keyboardMenu=true;clearTimeout(menuDismiss);menuDismiss=undefined;},true);
+
+// [FIX 2026.11.29] 更新区提供真实检查、安装和可选自动更新；不接受页面提供的下载地址。
+let updateBusy=false,updateInfo:UpdateInfo|undefined;
+function renderUpdate(){
+  $('update-version').textContent='当前版本：'+VERSION;
+  $('auto-update').textContent='自动更新：'+(settings.autoUpdate?'开':'关');
+  ($('check-update') as HTMLButtonElement).disabled=updateBusy;
+  $('check-update').textContent=updateBusy?'正在检查 / 更新…':updateInfo?.available&&updateInfo.canInstall?'更新到 '+updateInfo.latestVersion:'检查更新';
+  $('update-status').textContent=updateInfo?.message||'从公开 GitHub 仓库检查版本';
+  $('restart-widget').hidden=!native||!updateInfo?.installed;
+}
+async function updateCall(install=false):Promise<UpdateInfo>{
+  if(native){const call=install?native.installUpdate:native.checkUpdate;if(call)return call();}
+  else if(connected){const result=await app.callServerTool({name:install?'install_widget_update':'check_widget_update',arguments:{}},{timeout:120000});return result.structuredContent as UpdateInfo;}
+  return {ok:false,message:'网页预览不安装更新，请在 Antigravity 挂件中使用'};
+}
+async function runUpdate(automatic=false){
+  if(updateBusy)return;updateBusy=true;renderUpdate();
+  try{
+    const install=!!updateInfo?.available&&!!updateInfo.canInstall;
+    updateInfo=await updateCall(install);
+    if(automatic&&settings.autoUpdate&&updateInfo.available&&updateInfo.canInstall)updateInfo=await updateCall(true);
+  }catch{updateInfo={ok:false,message:'更新服务暂时不可用，请稍后重试'};}
+  finally{updateBusy=false;renderUpdate();}
+}
+$('check-update').addEventListener('click',()=>void runUpdate());
+$('auto-update').addEventListener('click',()=>{settings.autoUpdate=!settings.autoUpdate;save();renderUpdate();if(settings.autoUpdate)void runUpdate(true);});
+$('restart-widget').addEventListener('click',()=>native?.restart?.());
+window.setInterval(()=>{if(settings.autoUpdate)void runUpdate(true);},6*60*60*1000);
 function applySettings(){applyLayout();renderQuota();save();}
 for(const [id,name] of [['scale','scale'],['bubble-scale','bubbleScale'],['volume','volume']] as const){$(id).addEventListener('input',()=>{const value=Number(($(id) as HTMLInputElement).value)/100;settings[name]=value;if(name!=='volume'&&mode==='hidden')openScene('quota');applySettings();});}
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-preset]'))button.addEventListener('click',()=>{settings.scale=Number(button.dataset.preset);if(mode==='hidden')openScene('quota');applySettings();});
@@ -196,6 +244,7 @@ function characterPixel(clientX:number,clientY:number){
 }
 if(native){
   document.addEventListener('pointermove',event=>{if(held)return;if(menuOpen){native.passthrough(false);return;}const target=document.elementFromPoint(event.clientX,event.clientY);let hit=!!target?.closest('.scene,.quote,.bubble-path,.dot,.menu-button,.menu');if(target?.closest('.character'))hit=characterPixel(event.clientX,event.clientY);native.passthrough(!hit);});
+  native.onPointer?.(menuPointer); // [FIX 2026.11.29] 原生只读鼠标位置使移到窗口外也能收起。
   native.onFacing?.(side=>$('facing').style.setProperty('--facing',side==='right'?'-1':'1'));
   native.onShown(()=>{if(settings.auto&&Date.now()-lastAttempt>5000)void refresh();});
 }
@@ -207,6 +256,6 @@ async function boot(){
   $('preview-label').hidden=!demo;applyLayout(false);renderQuota();
   if(native){try{Object.assign(settings,validSettings(await native.state()));}catch{}}
   else if(!standalone){try{await app.connect(undefined,{timeout:10000});connected=true;const saved=await app.callServerTool({name:'get_widget_settings',arguments:{}},{timeout:5000});Object.assign(settings,validSettings(saved.structuredContent));}catch{snapshot={ok:false,error:'插件宿主未连接，请重新打开挂件',fetchedAt:new Date().toISOString(),groups:[],models:[]};}}
-  applyLayout();renderQuota();schedule();if(standalone||connected)await refresh();
+  applyLayout();renderQuota();renderUpdate();schedule();if(settings.autoUpdate)window.setTimeout(()=>void runUpdate(true),10000);if(standalone||connected)await refresh();
 }
 void boot();

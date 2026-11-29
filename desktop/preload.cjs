@@ -1,6 +1,11 @@
 // [FIX 2026.11.28] 只暴露挂件所需能力，不向页面暴露 Node、文件系统或认证令牌。
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('nekoDesktop',Object.freeze({
+  // [FIX 2026.11.29] 更新与重启均限制为本挂件；只读指针用于自动收起设置。
+  checkUpdate:()=>ipcRenderer.invoke('neko:update-check'),
+  installUpdate:()=>ipcRenderer.invoke('neko:update-install'),
+  restart:()=>ipcRenderer.send('neko:restart'),
+  onPointer:callback=>{const handler=(_event,value)=>callback(value);ipcRenderer.on('neko:pointer',handler);return ()=>ipcRenderer.removeListener('neko:pointer',handler);},
   quota:()=>ipcRenderer.invoke('neko:quota'),
   state:()=>ipcRenderer.invoke('neko:state'),
   save:patch=>ipcRenderer.invoke('neko:save',patch),

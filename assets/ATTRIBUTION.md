@@ -15,3 +15,9 @@ The derivative and screenshots containing it are licensed under **[CC BY-NC-SA 4
 `press-pop.wav` and `release-pop.wav` are original synthesized sounds, licensed under MIT with the code. `logo.svg` is covered by MIT.
 
 两段啵声音效为本项目原创合成，和代码一样按 MIT 许可提供。
+
+## Refined version / 精修版本（2026-11-29）
+
+`gemini-bust-v4.png` is an AI-assisted refinement of v3: tapered linework, layered hair, faceted star jewelry, refined outfit folds and trim. The mouthless, neutral, half-lidded expression is preserved. It follows the same attribution and CC BY-NC-SA 4.0 terms above. It is the default character in version 1.4.0.
+
+`gemini-bust-v4.png` 由内置图像生成工具基于 v3 精修，保留无嘴、不笑、半闭眼和异色瞳；细化线条、发束、星形饰品及衣装。继续遵循以上署名与 CC BY-NC-SA 4.0，是 1.4.0 的默认立绘。

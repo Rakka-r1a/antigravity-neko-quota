@@ -19,9 +19,9 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
  await page.exposeFunction('nativeResize',async size=>{requested=size;await page.setViewport({width:Math.round(size.width),height:Math.round(size.height),deviceScaleFactor:1.6});});
  await page.setViewport({width:378,height:378,deviceScaleFactor:1.6});
  await page.evaluateOnNewDocument(fixture=>{
-  window.__fixture=fixture;window.__moves=[];window.__finished=0;window.__played=[];window.__saved=[];window.__held=[];window.__settings=[];window.__quotaCalls=0;
+  window.__fixture=fixture;window.__moves=[];window.__finished=0;window.__played=[];window.__saved=[];window.__held=[];window.__settings=[];window.__updateCalls=0;window.__quotaCalls=0;
   const Original=window.AudioContext;window.AudioContext=class extends Original{createBufferSource(){const node=super.createBufferSource(),start=node.start.bind(node);node.start=(when=0)=>{window.__played.push({duration:node.buffer.duration,when});return start(when);};return node;}};
-  window.nekoDesktop={quota:async()=>{window.__quotaCalls++;return window.__fixture;},state:async()=>{try{return JSON.parse(localStorage.getItem('verified-native-state')||'{}');}catch{return {};}},save:async settings=>{window.__saved.push(JSON.parse(JSON.stringify(settings)));localStorage.setItem('verified-native-state',JSON.stringify(settings));},moveBy:(x,y)=>window.__moves.push([x,y]),finishMove:()=>window.__finished++,dock:side=>window.__dock=side,resize:size=>{window.nativeResize(size).catch(()=>{});},settingsOpen:value=>window.__settings.push(value),hold:value=>window.__held.push(value),passthrough:value=>window.__pass=value,onShown:fn=>window.__shown=fn,onFacing:fn=>window.__face=fn};
+  window.nekoDesktop={checkUpdate:async()=>{window.__updateCalls++;return {ok:true,currentVersion:'1.4.0',latestVersion:'1.4.0',available:false,canInstall:false,message:'已是最新版本；源码目录请使用 Git 更新'};},installUpdate:async()=>{throw Error('不应安装不存在的更新');},restart:()=>{window.__restarted=true;},onPointer:fn=>window.__menuPointer=fn,quota:async()=>{window.__quotaCalls++;return window.__fixture;},state:async()=>{try{return JSON.parse(localStorage.getItem('verified-native-state')||'{}');}catch{return {};}},save:async settings=>{window.__saved.push(JSON.parse(JSON.stringify(settings)));localStorage.setItem('verified-native-state',JSON.stringify(settings));},moveBy:(x,y)=>window.__moves.push([x,y]),finishMove:()=>window.__finished++,dock:side=>window.__dock=side,resize:size=>{window.nativeResize(size).catch(()=>{});},settingsOpen:value=>window.__settings.push(value),hold:value=>window.__held.push(value),passthrough:value=>window.__pass=value,onShown:fn=>window.__shown=fn,onFacing:fn=>window.__face=fn};
  },fixture);
  try{
   await page.goto(`http://127.0.0.1:${server.address().port}/?demo=1`);await page.waitForSelector('.quota-percent');
@@ -49,12 +49,15 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
   await page.click('#character');await wait(570);await page.click('#bubble-path');await wait(180);assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'quote');
   assert.equal(await page.$eval('#quote',e=>e.hidden),false);await page.click('#quote');await wait(550);assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');ok('source bubble cycle: quota then quote then hidden');
   await page.click('#character',{button:'right'});assert.equal(await page.$eval('#menu',e=>e.hidden),false);ok('right click opens source-style settings');
-  await page.mouse.move(1,1);await wait(700);
-  assert.equal(await page.$eval('#menu',e=>e.hidden),false);assert.equal(await page.evaluate(()=>window.__pass),false);ok('settings stay open and interactive when pointer leaves');
-  await page.$eval('#scale',e=>e.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})));
-  await page.evaluate(()=>{document.body.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));document.body.dispatchEvent(new MouseEvent('click',{bubbles:true}));});
-  assert.equal(await page.$eval('#menu',e=>e.hidden),false);ok('range gesture released outside does not dismiss settings');
-
+  await page.mouse.move(1,1);await wait(180);assert.equal(await page.$eval('#menu',e=>e.hidden),false);
+  const menuBox=await (await page.$('#menu')).boundingBox();await page.mouse.move(menuBox.x+30,menuBox.y+30);await wait(400);
+  assert.equal(await page.$eval('#menu',e=>e.hidden),false);ok('returning to settings within grace period cancels dismissal');
+  await page.mouse.move(1,1);await wait(650);assert.equal(await page.$eval('#menu',e=>e.hidden),true);assert.equal(await page.evaluate(()=>window.__settings.at(-1)),false);ok('pointer departure closes settings after grace period');
+  await page.click('#character',{button:'right'});await page.$eval('#scale',e=>e.closest('details').open=true);
+  const slider=await (await page.$('#scale')).boundingBox();await page.mouse.move(slider.x+slider.width*.3,slider.y+slider.height/2);await page.mouse.down();await page.mouse.move(1,1);await wait(650);
+  assert.equal(await page.$eval('#menu',e=>e.hidden),false);ok('slider drag outside keeps settings open until release');
+  await page.mouse.up();await wait(650);assert.equal(await page.$eval('#menu',e=>e.hidden),true);ok('slider release outside resumes automatic dismissal');
+  await page.click('#character',{button:'right'});await page.keyboard.press('Tab');await page.$eval('#reset-size',e=>e.click());await wait(150);
   await page.$eval('#scale',e=>{e.value='140';e.dispatchEvent(new Event('input',{bubbles:true}));});await wait(150);assert.ok(Math.abs(requested.width-378*1.4)<.01);
   let size=await page.$eval('#character',e=>e.getBoundingClientRect().width);assert.ok(Math.abs(size-208*1.4)<1);ok('character scale 140 percent changes actual native frame and character');
   const before=size;await page.$eval('#bubble-scale',e=>{e.value='250';e.dispatchEvent(new Event('input',{bubbles:true}));});await wait(150);
@@ -65,11 +68,17 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
   await page.click('#reset-size');await wait(150);assert.deepEqual([requested.width,requested.height],[378,378]);await page.click('#close-menu');ok('reset restores standard source proportions');assert.equal(await page.evaluate(()=>window.__settings.at(-1)),false);
   await page.click('#character',{button:'right'});await page.keyboard.press('Escape');assert.equal(await page.$eval('#menu',e=>e.hidden),true);ok('Escape explicitly dismisses settings');
   await page.click('#character',{button:'right'});await page.mouse.click(1,1);assert.equal(await page.$eval('#menu',e=>e.hidden),true);ok('deliberate outside click dismisses settings');
-  await page.click('#character',{button:'right'});await page.click('#mode');await page.click('#close-menu');await page.click('#character');await wait(570);
+  await page.click('#character',{button:'right'});await page.$eval('#mode',e=>e.closest('details').open=true);await page.click('#mode');await page.click('#close-menu');await page.click('#character');await wait(570);
   const defaultBox=await page.$eval('#bubble-path',e=>({width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height}));assert.equal(await page.$$eval('.quota-item',e=>e.length),2);assert.equal(await page.$eval('#pager',e=>e.hidden),false);
   await page.click('#next');assert.deepEqual(await page.$$eval('.quota-label',e=>e.map(x=>x.textContent)),['Claude','GPT']);
   const nextBox=await page.$eval('#bubble-path',e=>({width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height}));assert.deepEqual(nextBox,defaultBox);ok('model detail pagination never stretches the fixed oval');
   await page.evaluate(()=>window.__face('right'));await wait(100);assert.ok((await page.$eval('#character',e=>e.getBoundingClientRect().left))<20);ok('left docking mirrors full upstream composition');
+  await page.click('#character',{button:'right'});await page.keyboard.press('Tab');await page.$eval('#updates',e=>e.open=true);await page.click('#check-update');
+  await page.waitForFunction(()=>document.querySelector('#update-status').textContent.includes('最新版本'));
+  assert.equal(await page.evaluate(()=>window.__updateCalls),1);assert.match(await page.$eval('#update-version',e=>e.textContent),/1\.4\.0/);ok('update controls call real bridge and show current version and result');
+  if(process.env.TEST_ARTIFACTS)await page.screenshot({path:path.join(process.env.TEST_ARTIFACTS,'settings-demo.png'),fullPage:true});
+  await page.click('#auto-update');await page.waitForFunction(()=>window.__saved.at(-1).autoUpdate===true);ok('automatic update preference is persisted and triggers a check');
+  await page.click('#auto-update');await page.click('#close-menu');
   assert.deepEqual(errors,[]);ok('no uncaught runtime errors');
   console.log('SOURCE_CONFORMANCE_CHECKS_OK',checks.length);
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

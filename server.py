@@ -252,7 +252,8 @@ def _handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
                     # "version": "1.1.0",  # old: V1.1
                     # "version": "1.2.0",  # old: V1.2
                     # "version": "1.3.0",  # old: 原版音效与设置定位
-                    "version": "1.3.1",  # [FIX 2026.11.29] 原创轻柔音效及稳定设置面板。
+                    # "version": "1.3.1",  # old: 设置离开不关闭
+                    "version": "1.4.0",  # [FIX 2026.11.29] 鼠标离开收起、真实更新与精修立绘。
                 },
             },
         }
@@ -297,6 +298,8 @@ def _handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
         ]
         # [FIX 2026.11.28] 隔离页面不能依赖 localStorage，设置随插件保存并跨重启恢复。
         for tool_name, title, properties in [
+            ("check_widget_update", "检查挂件更新", {}),
+            ("install_widget_update", "安装挂件更新", {}),
             ("get_widget_settings", "读取挂件设置", {}),
             ("save_widget_settings", "保存挂件设置", {"settings":{"type":"object"}}),
         ]:
@@ -351,6 +354,11 @@ def _handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
 
     if method == "tools/call":
         name = params.get("name")
+        # [FIX 2026.11.29] 更新工具仅向应用开放，固定仓库来源。
+        if name in ("check_widget_update", "install_widget_update"):
+            from update_backend import check_update, install_update
+            result=check_update() if name=="check_widget_update" else install_update()
+            return {"jsonrpc":"2.0","id":msg_id,"result":{"content":[],"structuredContent":result}}
         if name in ("get_widget_settings", "save_widget_settings"):
             from desktop.worker import load_state, save_state
             try:

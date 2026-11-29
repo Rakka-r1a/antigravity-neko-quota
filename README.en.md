@@ -17,7 +17,7 @@ A Gemini catgirl quota companion for Antigravity. It appears near the host windo
 - Release the character to show quota. Click the bubble to switch to a quote, then click again to hide. The bubble closes automatically after about five seconds.
 - Compact grouping of models with identical quota and reset timestamps; full model pagination is available. Display grouping does not establish that models share a real quota pool.
 - Refreshes every 60 seconds by default, retrying failed connections every five seconds. Failed reads show a connection error or explicitly marked last-known data, never invented quota.
-- Right-click the character or use its settings button. Settings stay open when the pointer leaves, focus changes or a slider drag ends outside; close explicitly, press Esc, or deliberately click outside.
+- Right-click the character or use its settings button. Grouped settings close after the pointer stays outside the panel and trigger for about 450 ms; returning cancels dismissal. Slider drags remain active until release. Keyboard interaction is protected.
 - Also exposes an MCP Apps view for supported Antigravity chat/sidebar surfaces.
 
 ## Install on Windows
@@ -39,6 +39,9 @@ A prebuilt page is committed, so regular installation requires no build. npm dow
 For the MCP view alone, skip Electron installation and set `NEKO_DISABLE_DESKTOP=1` in the MCP server environment. If `python` cannot be found, set `command` in `mcp_config.json` to the full Python executable path.
 
 ### Update
+
+The settings “更新” (Update) section shows the current version, checks for updates and offers optional automatic updates (off by default). Regular installations download individual files from a pinned commit, verify SHA-256 for every file, then apply them. No ZIP is used. Local settings remain untouched and previous files are retained under the data directory's `updates` folder. Restart the companion from the panel to load the new UI/native runtime; reopen Antigravity to refresh its MCP server code. Failed checks/downloads show a retry message. Git checkouts only check versions and defer installation to Git to protect development changes.
+
 
 For a Git installation, run `git pull --ff-only` and `npm ci --omit=dev` in the plugin directory, then reopen Antigravity. Settings are stored separately and need not be cleared. If an existing installation is not a Git checkout, inspect the new version in a separate directory rather than overwriting local changes.
 
@@ -72,7 +75,7 @@ The Python suite checks quota parsing, loopback restrictions, settings validatio
 
 - Queries the local Antigravity `GetUserStatus` endpoint; does not call a generation model or require another paid API.
 - Obtains the loopback port and CSRF token from host-provided environment or current language-server discovery files. Tokens are not sent to the renderer or committed. Account status is used for local presentation / MCP responses.
-- No telemetry, uploads or cloud synchronization. No CDN images, audio or scripts are loaded at runtime.
+- No telemetry, account uploads or cloud synchronization. UI assets are embedded. Checking/installing updates contacts only this fixed public GitHub repository and does not send local account status.
 - Settings and native logs use `PLUGIN_DATA`, falling back to `%USERPROFILE%\.gemini\antigravity\plugin_data\neko-quota`. Browser previews use their own localStorage.
 - To reuse Electron, set `NEKO_ELECTRON`, or write `{"electron":"C:/path/to/electron.exe"}` into `runtime.json` in the data directory. Keep this private configuration out of Git.
 

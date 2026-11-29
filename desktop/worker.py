@@ -32,7 +32,7 @@ def save_state(patch):
     if not isinstance(patch, dict):
         raise ValueError("设置格式无效")
     clean = {}
-    for key in ("all", "auto", "credits", "motion", "collapsed", "sound", "bubble"):
+    for key in ("all", "auto", "credits", "motion", "collapsed", "sound", "bubble", "autoUpdate"):
         if isinstance(patch.get(key), bool):
             clean[key] = patch[key]
     volume = patch.get("volume")
@@ -119,6 +119,13 @@ def dispatch(message):
     try:
         method=message.get("method")
         if method=="quota":result=fetch_quota_snapshot_v2()
+        # [FIX 2026.11.29] 更新固定连接公开仓库，不传递账号凭据。
+        elif method=="update-check":
+            from update_backend import check_update
+            result=check_update()
+        elif method=="update-install":
+            from update_backend import install_update
+            result=install_update(data_root=DATA)
         elif method=="window":result=window_snapshot()
         elif method=="state":result=load_state()
         elif method=="attach":result=attach_owner(message.get("params",{}))

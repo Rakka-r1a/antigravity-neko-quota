@@ -17,7 +17,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   let facingSide='left',girlLeft=142; // [FIX 2026.11.28] 朝向独立于窗口边缘，镜像时补偿角色屏幕位置。
   const pending=new Map();
   const request=(method,params)=>new Promise((resolve,reject)=>{
-    const id=++sequence,timer=setTimeout(()=>{pending.delete(id);reject(Error('本机桥超时'));},22000);
+    const id=++sequence,timer=setTimeout(()=>{pending.delete(id);reject(Error('本机桥超时'));},method.startsWith('update-')?180000:22000);
     pending.set(id,{resolve,reject,timer});worker.stdin.write(JSON.stringify({id,method,params})+'\n');
   });
   // const updatePosition=()=>{if(hostRect&&win&&!win.isDestroyed()){const b=geometry.fromAnchor(anchor,size,hostRect);if(JSON.stringify(win.getBounds())!==JSON.stringify(b))win.setBounds(b,false);}}; // old: 首次跟随
@@ -60,7 +60,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     facingSide=['left','right'].includes(stored.side)?stored.side:anchor.hAnchor;
     win=new BrowserWindow({width:size.width,height:size.height,transparent:true,backgroundColor:'#00000000',frame:false,show:false,hasShadow:false,resizable:false,minimizable:false,maximizable:false,skipTaskbar:true,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:process.env.NEKO_DESKTOP_SMOKE!=='1'}});
     const trusted=event=>event.sender===win.webContents;
-    for(const [channel,method] of [['neko:quota','quota'],['neko:state','state'],['neko:save','save']])ipcMain.handle(channel,(event,params)=>{if(!trusted(event))throw Error('无效挂件来源');return request(method,params);});
+    for(const [channel,method] of [['neko:quota','quota'],['neko:state','state'],['neko:save','save'],['neko:update-check','update-check'],['neko:update-install','update-install']])ipcMain.handle(channel,(event,params)=>{if(!trusted(event))throw Error('无效挂件来源');return request(method,params);});
     // ipcMain.on('neko:move',(event,dx,dy)=>{if(!trusted(event)||!hostRect||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>3000||Math.abs(dy)>3000)return;dragging=true;const b=win.getBounds();win.setBounds(geometry.clampBounds({...b,x:b.x+dx,y:b.y+dy},hostRect),false);}); // old: V1.2
     ipcMain.on('neko:move',(event,dx,dy)=>{if(!trusted(event)||!hostRect||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>3000||Math.abs(dy)>3000)return;dragging=true;const b=win.getBounds(),cursor=screen.getCursorScreenPoint(),nextSide=cursor.x<hostRect.x+hostRect.width/2?'left':'right';let shift=0;if(nextSide!==facingSide){shift=(facingSide==='right'?1:-1)*girlLeft*(b.width/378);facingSide=nextSide;win.webContents.send('neko:facing',nextSide==='left'?'right':'left');}win.setBounds(geometry.clampBounds({...b,x:b.x+dx+shift,y:b.y+dy},hostRect),false);}); // [FIX 2026.11.28] 对应源码 pressMove 镜像补偿，不在松手时突然换边。
     ipcMain.on('neko:finish-move',event=>{if(trusted(event))finishMove();});
@@ -73,6 +73,9 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     // [FIX 2026.11.29] 设置面板打开时不因移出透明区域而失去交互；关闭后恢复跟随位置。
     ipcMain.on('neko:settings-open',(event,open)=>{if(!trusted(event)||typeof open!=='boolean')return;settingsOpen=open;win.setIgnoreMouseEvents(false);if(!open)updatePosition();});
     ipcMain.on('neko:passthrough',(event,ignore)=>{if(trusted(event)&&typeof ignore==='boolean')win.setIgnoreMouseEvents(settingsOpen?false:ignore,{forward:true});});
+    // [FIX 2026.11.29] 仅在设置打开时读取系统鼠标位置，移出原生窗口仍能关闭；不注入输入。
+    setInterval(()=>{if(settingsOpen&&!win.isDestroyed()){const cursor=screen.getCursorScreenPoint(),bounds=win.getBounds();win.webContents.send('neko:pointer',{x:cursor.x-bounds.x,y:cursor.y-bounds.y});}},100);
+    ipcMain.on('neko:restart',event=>{if(trusted(event)){app.relaunch();app.quit();}});
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',event=>event.preventDefault());
     // await win.loadFile(path.join(root,'ui/app-v2.html')); // old: V1.2

@@ -48,9 +48,9 @@ h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font
 .pager button{width:15px;height:12px;border:0;background:transparent;color:var(--ink);padding:0;font-size:11px;line-height:12px}
 /* [FIX 2026.11.28] 翻页放在源布局标题左侧预留的 24px 内，避免落到角色图层下面。 */
 .pager{top:0;left:0;width:24px;height:16px;gap:0}.pager button{width:12px;height:16px;line-height:16px}.pager span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.menu{margin:0;inset:auto;position:fixed;z-index:100;width:min(280px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;background:#fffcff;color:#51416b;border:1px solid #dfd1ec;border-radius:12px;padding:9px 8px;box-shadow:0 5px 18px #25193525;font-size:12px}
+.menu{margin:0;inset:auto;position:fixed;z-index:100;width:min(260px,calc(100vw - 16px));max-height:min(580px,calc(100vh - 16px));overflow-y:auto;overscroll-behavior:contain;background:#fffcff;color:#51416b;border:1px solid #dfd1ec;border-radius:12px;padding:9px 8px;box-shadow:0 5px 18px #25193525;font-size:12px}
 .menu button{border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;padding:7px 9px;width:100%}.menu button:hover{background:#ede7f6}
-.menu .presets{display:flex;gap:4px}.menu .presets button{font-size:11px;text-align:center;background:#f2ecf8;padding:7px 2px}
+.menu summary{cursor:pointer;padding:8px 9px;border-radius:6px}.menu summary:hover{background:#ede7f6}.menu details[open]>summary{font-weight:600}.menu .presets{display:flex;gap:4px}.menu .presets button{font-size:11px;text-align:center;background:#f2ecf8;padding:7px 2px}
 .setting{display:grid;grid-template-columns:1fr auto;gap:3px 8px;padding:7px 9px}.setting input{grid-column:1/-1;width:100%;margin:4px 0;accent-color:var(--ink)}.setting output{font-variant-numeric:tabular-nums}
 .menu hr{height:1px;border:0;background:#ece4f2;margin:7px 3px}.menu small{display:block;color:#90809d;font-size:9px;line-height:1.6;padding:7px 9px}
 .help{font-size:10px;line-height:1.5;color:#90809d;padding:3px 9px}
@@ -76,6 +76,7 @@ h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font
  <div id="move-status" class="visually-hidden" aria-live="polite"></div>
 </main>
 <!-- old: aside 设置面板 -->
+<!-- old: 1.3.1 平铺设置，保留供回溯
 <dialog id="menu" class="menu" popover="manual" aria-label="猫娘挂件设置" hidden>
  <button id="show-quota">查看额度</button><button id="refresh-menu">刷新额度</button><button id="show-quote">换一句台词</button><hr>
  <div class="presets"><button data-preset="0.8">小 · 80%</button><button data-preset="1">标准 · 100%</button><button data-preset="1.4">大 · 140%</button></div>
@@ -86,6 +87,20 @@ h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font
  <label class="setting">音量<output id="volume-value">25%</output><input id="volume" type="range" min="0" max="100" value="25"></label>
  <button id="dock-left">靠左下角</button><button id="dock-right">靠右下角</button><button id="close-menu">关闭设置</button>
  <p class="help">可拖动角色；方向键微调。人物和气泡可分别缩放，气泡约 5 秒后自动收起。</p><small>猫娘额度 1.3.1<br>布局及交互移植：T7moris/GPT-Niang（MIT）<br>立绘：ApprenTice / ZipZipPipe 设计参考，AI 辅助改编（CC BY-NC-SA 4.0）</small>
+</dialog>
+-->
+<!-- [FIX 2026.11.29] 分组设置与真实更新入口 -->
+<dialog id="menu" class="menu" popover="manual" aria-label="猫娘挂件设置" hidden>
+ <button id="show-quota">查看额度</button><button id="refresh-menu">刷新额度</button><button id="show-quote">换一句台词</button><hr>
+ <details><summary>外观设置</summary><div class="presets"><button data-preset="0.8">小 · 80%</button><button data-preset="1">标准 · 100%</button><button data-preset="1.4">大 · 140%</button></div>
+ <label class="setting">人物大小<output id="scale-value">100%</output><input id="scale" type="range" min="60" max="250" step="10" value="100"></label>
+ <label class="setting">气泡大小<output id="bubble-scale-value">100%</output><input id="bubble-scale" type="range" min="60" max="250" step="10" value="100"></label>
+ <button id="reset-size">恢复标准比例</button><button id="motion">交互动画：开</button></details>
+ <details><summary>声音与点击</summary><button id="sound">按压音效：开</button><label class="setting">音量<output id="volume-value">25%</output><input id="volume" type="range" min="0" max="100" value="25"></label></details>
+ <details><summary>显示与位置</summary><button id="mode">查看全部模型</button><button id="auto">自动刷新：开</button><button id="credits">Credits：隐藏</button><button id="dock-left">靠左下角</button><button id="dock-right">靠右下角</button></details>
+ <details id="updates"><summary>更新</summary><p id="update-version" class="help">当前版本：1.4.0</p><button id="check-update">检查更新</button><button id="auto-update">自动更新：关</button><p id="update-status" class="help" role="status" aria-live="polite">从公开 GitHub 仓库检查版本</p><button id="restart-widget" hidden>重启挂件以加载新版</button></details><hr>
+ <button id="close-menu">关闭设置</button><p class="help">鼠标离开后自动收起；拖动滑块时保持打开。</p>
+ <small>猫娘额度 1.4.0<br>布局参考：T7moris/GPT-Niang（MIT）<br>立绘：ApprenTice / ZipZipPipe 设计参考，AI 辅助精修（CC BY-NC-SA 4.0）</small>
 </dialog>
 <audio id="press-clip" src="data:audio/wav;base64,__PRESS_AUDIO_BASE64__" preload="none" hidden></audio><audio id="release-clip" src="data:audio/wav;base64,__RELEASE_AUDIO_BASE64__" preload="none" hidden></audio>
 <script type="module" src="./app-v3.ts"></script>

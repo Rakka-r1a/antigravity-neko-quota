@@ -2,10 +2,11 @@
 const fs=require('node:fs'),path=require('node:path');
 const {buildSync}=require('esbuild');
 const root=__dirname;
-const result=buildSync({absWorkingDir:root,entryPoints:['src/app-v3.ts'],bundle:true,format:'iife',minify:true,target:'chrome120',write:false,metafile:true,legalComments:'inline'});
+const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version; // [FIX 2026.11.29] 唯一版本来源。
+const result=buildSync({absWorkingDir:root,entryPoints:['src/app-v3.ts'],bundle:true,format:'iife',minify:true,target:'chrome120',define:{__NEKO_VERSION__:JSON.stringify(version)},write:false,metafile:true,legalComments:'inline'});
 const js=result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 const read=name=>fs.readFileSync(path.join(root,name));
-const html=read('src/index-v3.html').toString('utf8')
+const html=read('src/index-v3.html').toString('utf8').replaceAll('__NEKO_VERSION__',version)
  // .replace('__CHARACTER_DATA_URI__','data:image/png;base64,'+read('assets/gemini-bust-v3.png').toString('base64')) // old: 简版立绘
  .replace('__CHARACTER_DATA_URI__','data:image/png;base64,'+read('assets/gemini-bust-v5.png').toString('base64')) // [FIX 2026.11.29] 精细线条与服装饰品。
  .replace('__PRESS_AUDIO_BASE64__',read('assets/press-pop.wav').toString('base64'))
@@ -46,3 +47,11 @@ const files=Object.fromEntries(runtimeFiles.map(name=>{
  return [name,crypto.createHash('sha256').update(payload).digest('hex')];
 }));
 fs.writeFileSync(path.join(root,'update-manifest.json'),JSON.stringify({version:JSON.parse(read('package.json')).version,files},null,2)+'\n');
+
+// [FIX 2026.11.29] 私钥不在仓库中；开发构建可不签名，公开自动更新必须携带有效签名。
+if(process.env.NEKO_SIGNING_KEY){
+ const key=fs.readFileSync(process.env.NEKO_SIGNING_KEY);
+ const signature=crypto.sign('sha256',read('update-manifest.json'),{key,padding:crypto.constants.RSA_PKCS1_PADDING});
+ fs.writeFileSync(path.join(root,'update-manifest.sig'),signature.toString('base64')+'\n');
+ console.log('RELEASE_MANIFEST_SIGNED');
+}else console.log('开发构建未签名；不要将未签名清单用于公开自动更新。');

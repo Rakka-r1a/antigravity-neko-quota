@@ -19,6 +19,7 @@ from quota_backend import fetch_quota_snapshot_v2
 
 APP_URI = "ui://neko-quota/app.html"
 PLUGIN_ROOT = Path(__file__).resolve().parent
+APP_VERSION = json.loads((PLUGIN_ROOT / "package.json").read_text(encoding="utf-8"))["version"]  # [FIX 2026.11.29] 启动时固定本次实际加载的版本。
 
 
 def _discover_ls_fallback() -> tuple[str | None, str | None]:
@@ -212,9 +213,8 @@ def _build_summary_text(snapshot: dict[str, Any]) -> str:
     if not snapshot.get("ok"):
         return f"猫娘额度查询失败: {snapshot.get('error', '未知错误')}"
     acc = snapshot.get("account") or {}
-    lines = [
-        f"当前账号: {acc.get('name')} ({acc.get('planName')})",
-    ]
+    # lines = [f"当前账号: {acc.get('name')} ({acc.get('planName')})"]  # old: 身份进入 AI 上下文
+    lines = ["Antigravity 剩余额度"]  # [FIX 2026.11.29] 文本结果不携带姓名或订阅名称。
     if acc.get("promptCredits") is not None:
         lines.append(
             f"Credits: Prompt {acc.get('promptCredits')} / Flow {acc.get('flowCredits')}"
@@ -253,7 +253,8 @@ def _handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
                     # "version": "1.2.0",  # old: V1.2
                     # "version": "1.3.0",  # old: 原版音效与设置定位
                     # "version": "1.3.1",  # old: 设置离开不关闭
-                    "version": "1.4.2",  # [FIX 2026.11.29] 鼠标离开收起、真实更新与精修立绘。
+                    # "version": "1.4.3",  # old: 分散维护版本号
+                    "version": APP_VERSION,  # [FIX 2026.11.29] 统一读取包版本。
                 },
             },
         }
@@ -374,6 +375,9 @@ def _handle_request(msg: dict[str, Any]) -> dict[str, Any] | None:
             }
         # snapshot = fetch_quota_snapshot()  # old: V1.0
         snapshot = fetch_quota_snapshot_v2()  # [FIX 2026.11.28] 不再回落到昨天的固定端口。
+        # [FIX 2026.11.29] MCP 边界再次筛选，防止后端未来新增身份字段时传进模型上下文。
+        if isinstance(snapshot.get("account"), dict):
+            snapshot = {**snapshot, "account": {key: snapshot["account"][key] for key in ("promptCredits", "flowCredits") if key in snapshot["account"]}}
         return {
             "jsonrpc": "2.0",
             "id": msg_id,

@@ -2,6 +2,10 @@
 from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import base64
+import hmac
+import shutil
+import uuid
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -12,6 +16,25 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent
 REPOSITORY = "Rakka-r1a/antigravity-neko-quota"
 _lock = threading.Lock()
+# [FIX 2026.11.29] 公钥固定在已安装代码中；私钥独立保存在维护者本机，不上传仓库。
+_SIGNING_MODULUS = int("89643ded1689bb7848a7166239b22d98cd934cad37c3be7b4eb3e957d2d6a083f3ebc5937bc1a7f9cd44eded21c83033cc34f717fd7d6ff9e6803f2240dbd2dd6c58a6f7246305c15c858144d8d7a5df6555bbca33000fc8991d99250697c8d2616c44562b88b80989490219798a92e46d22b13a569e5042b29b86a747508f6a4d6541d5b3e39952e0e7fd4c99e348eedc75995540c8b555a3d7675b3410c76e85d4534b54d7374c951a0685af46daba7199598a124e872e2ebe7dc9f4a8432365d05e314e1cc00be3eb560699b57ce9ade6742f200e0e6c7af4e88dda9130dff1bf28df391b39d8d5a989a62fd761ba4faa57dd0f83a6b0707a9d8b3cb32fa901bf1924a1e29db389e85921cb7c618bd3d7615c5748eb608d2c28c03925ff94a0aef37343bab7a3a9b738f757cd08164a1913f9557ec925113c3130fbb512cb73c2e4d89fb9fec1b241d71a8e1f93feb4cfc23eea3ecdafe5c4746facf00ca6f2e68a0b68008582fe8d82d708f6d15474cd0ea74001a66d3ba46c5814ac903d", 16)
+_SIGNING_EXPONENT = 65537
+
+
+def _verify_signature(payload, signature_text, modulus=_SIGNING_MODULUS):
+    """按 RFC 8017 8.2.2 / 9.2 严格比较 SHA-256 的完整 PKCS#1 v1.5 编码。"""
+    try:
+        signature = base64.b64decode(signature_text.strip(), validate=True)
+        size = (modulus.bit_length()+7)//8
+        if size != 384 or len(signature) != size or int.from_bytes(signature, "big") >= modulus:
+            raise ValueError("更新签名长度或范围无效")
+        encoded = pow(int.from_bytes(signature, "big"), _SIGNING_EXPONENT, modulus).to_bytes(size, "big")
+        digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(payload).digest()
+        expected = b"\x00\x01" + b"\xff"*(size-len(digest_info)-3) + b"\x00" + digest_info
+        if not hmac.compare_digest(encoded, expected):
+            raise ValueError("更新签名验证失败")
+    except (ValueError, TypeError) as error:
+        raise ValueError("更新签名无效，已拒绝更新") from error
 # [FIX 2026.11.29] 更新只允许触及插件文件，不触及用户数据、Git 元数据或系统运行时。
 ROOT_FILES = {"server.py", "quota_backend.py", "desktop_start.py", "update_backend.py", "preview.py",
     "plugin.json", "mcp_config.json", "package.json", "package-lock.json", "LICENSE", "NOTICE", "LICENSE-MIT-legacy.txt", "THIRD_PARTY_NOTICES.md"}
@@ -49,7 +72,11 @@ def _remote_manifest():
     commit=ref["object"]["sha"]
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("提交格式无效")
-    data=json.loads(_read(f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/update-manifest.json", 65536))
+    # data=json.loads(_read(f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/update-manifest.json", 65536))  # old: 只有完整性校验
+    payload=_read(f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/update-manifest.json", 65536)
+    signature=_read(f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/update-manifest.sig", 4096)
+    _verify_signature(payload, signature)  # [FIX 2026.11.29] 缺少签名或内容被篡改均拒绝更新。
+    data=json.loads(payload)
     validate_manifest(data)
     return commit, data
 
@@ -122,20 +149,52 @@ def apply_manifest(root, data_root, commit, manifest, fetch):
     for name,target in targets.items():
         if target.exists():
             backups[name]=target.read_bytes();path=previous/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(backups[name])
-    applied=[]
+    # applied=[]
+    # try:
+    # # 版本标记最后写入；下载或校验失败绝不修改安装目录。
+    # for name in sorted(files,key=lambda name:name=="package.json"):
+    # target=targets[name];target.parent.mkdir(parents=True,exist_ok=True)
+    # pending=target.with_name(target.name+".neko-update-pending")
+    # pending.write_bytes(payloads[name]);os.replace(pending,target);applied.append(name)
+    # except Exception:
+    # for name in reversed(applied):
+    # if name in backups:targets[name].write_bytes(backups[name])
+    # raise
+    # # 不删除旧版本文件或备份，不触及本机设置与日志。
+    # data_root.mkdir(parents=True,exist_ok=True)
+    # (data_root/"installed-update.json").write_text(json.dumps({"version":manifest["version"],"commit":commit}),encoding="utf-8")
+    # old: 原回滚仅覆盖旧文件，新文件留在安装目录
+    # [FIX 2026.11.29] 使用独占临时文件；失败时恢复旧文件，并隔离本次新建文件，不删除用户文件。
+    applied=[];pending_files=[]
+    quarantine=directory/("failed-"+uuid.uuid4().hex)
+    def quarantine_file(path, name):
+        destination=quarantine/name;destination.parent.mkdir(parents=True,exist_ok=True)
+        shutil.move(str(path),str(destination))
     try:
-        # 版本标记最后写入；下载或校验失败绝不修改安装目录。
         for name in sorted(files,key=lambda name:name=="package.json"):
             target=targets[name];target.parent.mkdir(parents=True,exist_ok=True)
-            pending=target.with_name(target.name+".neko-update-pending")
-            pending.write_bytes(payloads[name]);os.replace(pending,target);applied.append(name)
+            pending=target.with_name(target.name+".neko-update-"+uuid.uuid4().hex+".pending")
+            pending_files.append((pending,name))
+            with pending.open("xb") as output:output.write(payloads[name])
+            os.replace(pending,target);applied.append(name)
+        data_root.mkdir(parents=True,exist_ok=True)
+        receipt=data_root/("installed-update-"+uuid.uuid4().hex+".pending")
+        pending_files.append((receipt,"receipt.pending"))
+        with receipt.open("x",encoding="utf-8") as output:json.dump({"version":manifest["version"],"commit":commit},output)
+        os.replace(receipt,data_root/"installed-update.json")
     except Exception:
+        failures=[]
         for name in reversed(applied):
-            if name in backups:targets[name].write_bytes(backups[name])
+            try:
+                if name in backups:targets[name].write_bytes(backups[name])
+                elif targets[name].exists():quarantine_file(targets[name],name)
+            except OSError:failures.append(name)
+        for path,name in pending_files:
+            try:
+                if path.exists():quarantine_file(path,"pending/"+name)
+            except OSError:failures.append(name)
+        if failures:raise RuntimeError("更新回滚未完整完成，已保留备份，请重试恢复")
         raise
-    # 不删除旧版本文件或备份，不触及本机设置与日志。
-    data_root.mkdir(parents=True,exist_ok=True)
-    (data_root/"installed-update.json").write_text(json.dumps({"version":manifest["version"],"commit":commit}),encoding="utf-8")
     return dict(ok=True,installed=True,available=False,canInstall=True,latestVersion=manifest["version"],
         currentVersion=manifest["version"],message="更新已安装；重启挂件加载新版，宿主内 MCP 服务在重开 Antigravity 后刷新")
 

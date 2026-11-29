@@ -42,7 +42,7 @@ For the MCP view alone, skip Electron installation and set `NEKO_DISABLE_DESKTOP
 
 ### Update
 
-The settings “更新” (Update) section shows the current version, checks for updates and offers optional automatic updates (off by default). Regular installations download individual files from a pinned commit, verify SHA-256 for every file, then apply them. No ZIP is used. Local settings remain untouched and previous files are retained under the data directory's `updates` folder. Restart the companion from the panel to load the new UI/native runtime; reopen Antigravity to refresh its MCP server code. Failed checks/downloads show a retry message. Git checkouts only check versions and defer installation to Git to protect development changes.
+The settings “更新” (Update) section shows the current version, checks for updates and offers optional automatic updates (off by default). Regular installations first verify the manifest’s independent RSA-3072 / SHA-256 signature using a pinned public key, then download individual files from a pinned commit, verify their SHA-256 hashes and apply them. No ZIP is used. Local settings remain untouched and previous files are retained under the data directory's `updates` folder. Restart the companion from the panel to load the new UI/native runtime; reopen Antigravity to refresh its MCP server code. Failed checks/downloads show a retry message. Git checkouts only check versions and defer installation to Git to protect development changes.
 
 
 For a Git installation, run `git pull --ff-only` and `npm ci --omit=dev` in the plugin directory, then reopen Antigravity. Settings are stored separately and need not be cleared. If an existing installation is not a Git checkout, inspect the new version in a separate directory rather than overwriting local changes.
@@ -76,7 +76,7 @@ The Python suite checks quota parsing, loopback restrictions, settings validatio
 ## Local data and privacy
 
 - Queries the local Antigravity `GetUserStatus` endpoint; does not call a generation model or require another paid API.
-- Obtains the loopback port and CSRF token from host-provided environment or current language-server discovery files. Tokens are not sent to the renderer or committed. Account status is used for local presentation / MCP responses.
+- Obtains the loopback port and CSRF token from host-provided environment or current language-server discovery files. Tokens are not sent to the renderer or committed. Responses contain only model quotas, reset times and Credits, excluding account names, emails, plan names and subscription tiers. Local requests carrying CSRF tokens reject all HTTP redirects.
 - No telemetry, account uploads or cloud synchronization. UI assets are embedded. Checking/installing updates contacts only this fixed public GitHub repository and does not send local account status.
 - Settings and native logs use `PLUGIN_DATA`, falling back to `%USERPROFILE%\.gemini\antigravity\plugin_data\neko-quota`. Browser previews use their own localStorage.
 - To reuse Electron, set `NEKO_ELECTRON`, or write `{"electron":"C:/path/to/electron.exe"}` into `runtime.json` in the data directory. Keep this private configuration out of Git.
@@ -108,3 +108,17 @@ Original project contributions in this version: PolyForm Noncommercial 1.0.0.
 Character art: CC BY-NC-SA 4.0.
 Upstream layout/interaction: T7moris/GPT-Niang. Character references: ZipZipPipe / ApprenTice.
 ```
+
+## Security changes in 1.4.3
+
+- Account identity and subscription names are removed from page and MCP text/structured results, with a second filter at the MCP boundary.
+- Local quota requests reject 301/302/303/307/308 redirects so the CSRF header is never forwarded to a redirected origin.
+- Update manifests require an independent RSA-3072 / SHA-256 signature verified against a public key pinned in the installed program. Missing or altered signatures are rejected. See [public key](docs/update-signing-public.json). The private key remains on the maintainer’s machine, outside this repository and GitHub.
+- Failed updates restore previous files and move newly installed files and remaining temporary files out of the installation into `updates/<commit>/failed-*` under the data directory. User files are not deleted. Receipt-write failures also roll back.
+- `package.json` is the single current-version source for the UI and MCP server.
+
+**Trust boundary:** clients through 1.4.2 do not verify signatures. The first upgrade to 1.4.3 must come from a trusted source. After installation and restart, future updates use the pinned verification key. A compromised private key, untrusted initial installer or modified local program is outside what this signature mechanism independently solves. These regression checks are not a complete independent security audit.
+
+### Maintainer releases
+
+Set `NEKO_SIGNING_KEY` to a private PEM outside the checkout, run `npm run build`, and publish both `update-manifest.json` and `update-manifest.sig`. Development builds can run without a private key but unsigned manifests must not be published for automatic installation. Fork maintainers must manage their own signing key and pinned public key.

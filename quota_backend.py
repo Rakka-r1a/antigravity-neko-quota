@@ -16,7 +16,13 @@ from typing import Any
 
 _cached_endpoint: tuple[str, str] | None = None
 _discovery_at = 0.0
-_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # old: 默认跟随重定向
+# [FIX 2026.11.29] 带 CSRF 的本机请求完全拒绝重定向，避免凭据跨来源转发。
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 def _local_address(address: str) -> str:
@@ -187,8 +193,9 @@ def normalize_status(raw: dict[str, Any], now: dt.datetime | None = None) -> dic
         for (family, frac, reset), items in pools.items()]
     groups.sort(key=lambda x: (x["remainingFraction"], x["title"]))
     return dict(ok=True, fetchedAt=now.isoformat(), account=dict(
-        name=us.get("name") or "Antigravity 用户", planName=(plan.get("planInfo") or {}).get("planName") or "Antigravity",
-        tierName=(us.get("userTier") or {}).get("name") or "",
+        # name=us.get("name"), planName=(plan.get("planInfo") or {}).get("planName"),  # old: 返回身份与订阅
+        # tierName=(us.get("userTier") or {}).get("name"),  # old: 返回订阅层级
+        # [FIX 2026.11.29] 页面与 MCP 只接收额度所需 Credits，不包含姓名和订阅身份。
         promptCredits=plan.get("availablePromptCredits"), flowCredits=plan.get("availableFlowCredits")),
         groups=groups, models=models)
 

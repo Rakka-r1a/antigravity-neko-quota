@@ -18,11 +18,11 @@ from desktop import worker
 
 RESET='2030-01-01T00:00:00Z'
 def fixture():
-    return {'userStatus':{'cascadeModelConfigData':{'clientModelConfigs':[
+    return {'userStatus':{'name':'Fixture Identity','userTier':{'name':'FixtureTier'},'cascadeModelConfigData':{'clientModelConfigs':[
         {'label':'Gemini','quotaInfo':{'resetTime':RESET}},
         {'label':'Claude','quotaInfo':{'remainingFraction':1,'resetTime':RESET}},
         {'label':'Invalid','quotaInfo':{'remainingFraction':'NaN'}},
-        {'label':'Missing','quotaInfo':{}}]},'planStatus':{'availablePromptCredits':500}}}
+        {'label':'Missing','quotaInfo':{}}]},'planStatus':{'planInfo':{'planName':'FixturePlan'},'availablePromptCredits':500}}}
 
 class BackendTests(unittest.TestCase):
     def test_protobuf_zero_and_invalid_values(self):
@@ -71,11 +71,13 @@ class BackendTests(unittest.TestCase):
                 result=subprocess.run([sys.executable,str(ROOT/'server.py')],input='\n'.join(map(json.dumps,requests))+'\n',text=True,encoding='utf-8',capture_output=True,env=env,timeout=15)
                 self.assertEqual(result.returncode,0,result.stderr)
                 responses={msg['id']:msg for msg in map(json.loads,result.stdout.splitlines())}
-                self.assertEqual(len(responses),6);self.assertEqual(responses[1]['result']['serverInfo']['version'],'1.4.2')
+                self.assertEqual(len(responses),6);self.assertEqual(responses[1]['result']['serverInfo']['version'],json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version'])
                 self.assertEqual(len(responses[2]['result']['tools']),6)
                 html=responses[3]['result']['contents'][0]['text'];self.assertIn('data:audio/wav;base64,',html);self.assertNotIn('__CHARACTER_DATA_URI__',html)
                 snapshot=responses[4]['result']['structuredContent'];self.assertTrue(snapshot['ok']);self.assertEqual(snapshot['models'][0]['remainingPercent'],0)
                 self.assertNotIn('fixture-token',json.dumps(responses))
+                for identity in ['Fixture Identity','FixturePlan','FixtureTier']:
+                    self.assertNotIn(identity,json.dumps(responses))
                 self.assertEqual(responses[6]['result']['structuredContent']['scale'],1.4)
         finally:http.shutdown();http.server_close();thread.join(timeout=2)
 

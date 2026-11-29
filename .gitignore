@@ -9,3 +9,8 @@ desktop-profile/
 *.log
 test-results/
 .DS_Store
+
+# 本机制作文件和私钥不得进入公开仓库
+artifacts/
+*.pem
+*.key

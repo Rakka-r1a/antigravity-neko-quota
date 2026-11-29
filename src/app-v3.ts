@@ -231,9 +231,19 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')toggleMenu(f
 $('character').addEventListener('contextmenu',event=>{event.preventDefault();toggleMenu(true);});
 let pointer:number|undefined,x=0,y=0,lastX=0,lastY=0,moved=false;
 $('character').addEventListener('pointerdown',event=>{if(event.button!==0)return;pointer=event.pointerId;held=true;moved=false;suppressClick=false;x=lastX=event.screenX;y=lastY=event.screenY;native?.hold?.(true);native?.passthrough(false);$('character').setPointerCapture(pointer);$('pose').classList.add('pressed');pressSound();});
-$('character').addEventListener('pointermove',event=>{if(pointer!==event.pointerId)return;const dx=event.screenX-x,dy=event.screenY-y;if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;moved=true;$('character').classList.add('dragging');native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;});
+// $('character').addEventListener('pointermove',event=>{if(pointer!==event.pointerId)return;const dx=event.screenX-x,dy=event.screenY-y;if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;moved=true;$('character').classList.add('dragging');native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;}); // old: 拖动期间仍保持按压形变
+// [FIX 2026.11.29] 超过移动阈值即切换到拖动状态，立即恢复正常比例，点击仍保留按压回弹。
+$('character').addEventListener('pointermove',event=>{
+  if(pointer!==event.pointerId)return;
+  const dx=event.screenX-x,dy=event.screenY-y;
+  if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;
+  if(!moved){moved=true;$('pose').classList.remove('pressed');$('pose').classList.add('dragging');$('character').classList.add('dragging');}
+  native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;
+});
 function release(cancelled=false){
-  if(pointer===undefined)return;pointer=undefined;held=false;$('pose').classList.remove('pressed');$('character').classList.remove('dragging');
+  // if(pointer===undefined)return;pointer=undefined;held=false;$('pose').classList.remove('pressed');$('character').classList.remove('dragging'); // old: 仅清除角色拖动状态
+  // [FIX 2026.11.29] 松开、取消及丢失指针捕获共用清理路径，避免下一次点击残留拖动样式。
+  if(pointer===undefined)return;pointer=undefined;held=false;$('pose').classList.remove('pressed','dragging');$('character').classList.remove('dragging');
   if(cancelled)stopSound();else releaseSound();
   if(moved){native?.finishMove();$('move-status').textContent='位置已记住';}else if(!cancelled)clickCharacter();
   native?.hold?.(false);suppressClick=true;setTimeout(()=>{suppressClick=false;},0);

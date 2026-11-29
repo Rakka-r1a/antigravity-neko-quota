@@ -49,8 +49,27 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
   const shortBubbleStarted=Date.now();await page.click('#character');await wait(570);
   await page.waitForFunction(()=>document.querySelector('#viewport').dataset.scene==='hidden',{timeout:4500});
   const shortBubbleDuration=Date.now()-shortBubbleStarted;assert.ok(shortBubbleDuration>=3000&&shortBubbleDuration<4500);ok('bubble stays three seconds then finishes hiding within 4.5 seconds including animation');
-  await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+25,cy-20,{steps:5});await page.mouse.up();await wait(100);
+  // [FIX 2026.11.29] 在鼠标仍按住时验证实际变换，而非只检查松开后的最终状态。
+  await page.mouse.move(cx,cy);await page.mouse.down();await wait(270);
+  await page.mouse.move(cx+1,cy+1);assert.equal(await page.$eval('#pose',e=>e.classList.contains('pressed')),true);ok('movement below threshold keeps click press feedback');
+  await page.mouse.move(cx+25,cy-20,{steps:5});
+  assert.deepEqual(await page.$eval('#pose',e=>({pressed:e.classList.contains('pressed'),dragging:e.classList.contains('dragging'),transform:getComputedStyle(e).transform,transition:getComputedStyle(e).transitionDuration})),{pressed:false,dragging:true,transform:'none',transition:'0s'});ok('mid-drag pose immediately has normal proportions with no squash transition');
+  await wait(300);assert.equal(await page.$eval('#pose',e=>getComputedStyle(e).transform),'none');ok('holding a drag never restores squash');
+  await page.mouse.up();await wait(100);
   assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');assert.ok(await page.evaluate(()=>window.__moves.length>0&&window.__finished===1));assert.equal(await page.evaluate(()=>window.__held.at(-1)),false);ok('drag releases capture without opening quota');
+  // [FIX 2026.11.29] 系统取消及丢失捕获必须清除按压和拖动，且不得误触额度气泡。
+  for(const type of ['pointercancel','lostpointercapture']){
+   await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+20,cy-15);
+   await page.$eval('#character',(e,type)=>e.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:1})),type);
+   assert.equal(await page.$eval('#pose',e=>e.classList.contains('pressed')||e.classList.contains('dragging')),false);
+   assert.equal(await page.$eval('#character',e=>e.classList.contains('dragging')),false);
+   assert.equal(await page.evaluate(()=>window.__held.at(-1)),false);
+   await page.mouse.up();assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');ok(type+' clears drag without activating quota');
+  }
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+20,cy-15);
+  assert.equal(await page.$eval('#pose',e=>getComputedStyle(e).transform),'none');await page.mouse.up();
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);ok('reduced motion preference also preserves drag proportions');
   await page.click('#character');await wait(570);await page.click('.quota-percent');await wait(600);assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');ok('clicking quota text dismisses the whole bubble');
   await page.click('#character');await wait(570);await page.click('#bubble-path');await wait(600);assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');ok('clicking bubble background dismisses it directly');
   await page.$eval('#character',e=>e.click());await wait(570);

@@ -33,7 +33,11 @@ class PrivacyTests(unittest.TestCase):
             def log_message(self,*args):pass
         sink=ThreadingHTTPServer(('127.0.0.1',0),Sink)
         class Redirect(BaseHTTPRequestHandler):
-            def do_POST(self):self.send_response(status[0]);self.send_header('Location',f'http://localhost:{sink.server_port}/target');self.end_headers()
+            # def do_POST(self):self.send_response(status[0]);self.send_header('Location',f'http://localhost:{sink.server_port}/target');self.end_headers()  # old: 未消费请求体就关闭连接会在 Windows 上偶发连接重置
+            # [FIX 2026.11.30] 测试服务器完整消费请求后返回重定向，避免未读请求体造成 RST 干扰安全断言。
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get('Content-Length','0')))
+                self.send_response(status[0]);self.send_header('Location',f'http://localhost:{sink.server_port}/target');self.send_header('Content-Length','0');self.end_headers()
             def log_message(self,*args):pass
         redirect=ThreadingHTTPServer(('127.0.0.1',0),Redirect)
         threads=[threading.Thread(target=s.serve_forever,daemon=True) for s in (sink,redirect)]

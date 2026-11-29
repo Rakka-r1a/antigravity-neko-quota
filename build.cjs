@@ -37,5 +37,11 @@ console.log('BUILD_OK',Buffer.byteLength(html),'bytes;',packages.size,'bundled d
 // [FIX 2026.11.29] 固定提交下载时逐文件校验，不依赖 ZIP 或安装包。
 const runtimeFiles=['server.py','quota_backend.py','desktop_start.py','update_backend.py','preview.py','plugin.json','mcp_config.json','package.json','package-lock.json','LICENSE','THIRD_PARTY_NOTICES.md','desktop/main.cjs','desktop/preload.cjs','desktop/geometry.cjs','desktop/worker.py','ui/app-v3.html','assets/logo.svg','assets/press-pop.wav','assets/release-pop.wav','assets/gemini-bust-v4.png','assets/ATTRIBUTION.md','docs/BUNDLED_LICENSES.txt'];
 const crypto=require('node:crypto');
-const files=Object.fromEntries(runtimeFiles.map(name=>[name,crypto.createHash('sha256').update(read(name)).digest('hex')]));
+// const files=Object.fromEntries(runtimeFiles.map(name=>[name,crypto.createHash('sha256').update(read(name)).digest('hex')])); // old: Windows 换行与 Git 原始文件可能不一致
+// [FIX 2026.11.29] 清单必须校验 GitHub 实际发布的 LF 字节，防止正常更新被误判损坏。
+const files=Object.fromEntries(runtimeFiles.map(name=>{
+ const bytes=read(name),payload=/\.(png|wav)$/.test(name)?bytes:Buffer.from(bytes.toString('utf8').replace(/\r\n/g,'\n'));
+ if(!bytes.equals(payload))fs.writeFileSync(path.join(root,name),payload);
+ return [name,crypto.createHash('sha256').update(payload).digest('hex')];
+}));
 fs.writeFileSync(path.join(root,'update-manifest.json'),JSON.stringify({version:JSON.parse(read('package.json')).version,files},null,2)+'\n');

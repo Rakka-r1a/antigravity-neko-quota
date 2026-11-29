@@ -3,7 +3,8 @@
 export const SOURCE = Object.freeze({frame:378,root:350,padding:14,girl:208,bubbleWidth:350,bubbleHeight:239,
   sceneX:63,sceneY:22,sceneWidth:184,sceneHeight:115,
   bubblePath:'M 27,85 A 128,79 0 1 1 283,85 A 128,79 0 0 1 196,160 A 20,10 0 0 1 161,164 A 128,79 0 0 1 27,85 Z',
-  pressX:1.05,pressY:.88,pressMs:220,dragThreshold:3,ttl:5000,openDuration:520});
+  // pressX:1.05,pressY:.88,pressMs:220,dragThreshold:3,ttl:5000,openDuration:520}); // old: 气泡停留 5 秒
+  pressX:1.05,pressY:.88,pressMs:220,dragThreshold:3,ttl:3000,openDuration:520}); // [FIX 2026.11.29] 按用户要求缩短为 3 秒。
 export function layout(characterScale:number,bubbleScale:number){
   const display=Math.max(characterScale,bubbleScale),character=characterScale/display,bubble=bubbleScale/display;
   const girlLeft=350-208*character,girlTop=350-208*character;

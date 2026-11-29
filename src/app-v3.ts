@@ -7,11 +7,11 @@ type Snapshot={ok:boolean;error?:string;fetchedAt:string;groups:Item[];models:It
 type Settings={scale:number;bubbleScale:number;auto:boolean;all:boolean;credits:boolean;motion:boolean;sound:boolean;autoUpdate:boolean;volume:number};
 type Bridge={quota:()=>Promise<Snapshot>;state:()=>Promise<unknown>;save:(s:unknown)=>Promise<unknown>;moveBy:(x:number,y:number)=>void;finishMove:()=>void;dock:(side:string)=>void;resize:(size:unknown)=>void;passthrough:(ignore:boolean)=>void;hold?:(held:boolean)=>void;checkUpdate?:()=>Promise<UpdateInfo>;installUpdate?:()=>Promise<UpdateInfo>;restart?:()=>void;onPointer?:(fn:(p:{x:number;y:number})=>void)=>void;settingsOpen?:(open:boolean)=>void;onShown:(fn:()=>void)=>void;onFacing?:(fn:(side:string)=>void)=>void};
 type UpdateInfo={ok:boolean;currentVersion?:string;latestVersion?:string;available?:boolean;canInstall?:boolean;installed?:boolean;message?:string};
-const VERSION='1.4.1';
+const VERSION='1.4.2';
 const native=(window as Window&{nekoDesktop?:Bridge}).nekoDesktop;
 const standalone=window.parent===window;
 const query=new URLSearchParams(location.search),demo=standalone&&query.get('demo')==='1';
-const app=new App({name:'Neko Quota',version:'1.4.1'},{});
+const app=new App({name:'Neko Quota',version:'1.4.2'},{});
 const $=(id:string)=>document.getElementById(id)!;
 const settings:Settings={scale:1,bubbleScale:1,auto:true,all:false,credits:false,motion:true,sound:true,autoUpdate:false,volume:.25};
 let snapshot:Snapshot|null=null,refreshError='',refreshing=false,connected=false,lastAttempt=0;

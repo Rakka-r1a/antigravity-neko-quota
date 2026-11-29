@@ -2,6 +2,8 @@
 
 [English](README.en.md) | 中文
 
+**作者：Rakka-r1a · 源码公开，仅限非商业用途 · 二次开发和再发布保留署名与来源**
+
 Antigravity 的 Gemini 猫娘额度挂件。启动宿主后出现在左下角，后台读取当前账号的模型剩余额度；点一下猫娘，松开才展开思考气泡。
 
 ![猫娘额度挂件，演示数据](docs/quota-demo.png)
@@ -14,7 +16,7 @@ Antigravity 的 Gemini 猫娘额度挂件。启动宿主后出现在左下角，
 - 随 Antigravity 主窗口出现、移动和隐藏；可拖动、贴左右下角，位置与朝向自动保存。
 - 按下压扁，松开回弹并显示额度；原创轻柔按压 / 回弹音，可静音、调音量。
 - 人物和气泡分别缩放至 60%–250%，保留上游横向气泡比例；宿主窗口较小时整体等比缩小。
-- 点击角色显示额度，再点角色或气泡正文即可收起；台词从设置单独打开。约 5 秒后自动收起，设置或按压状态不会无限延长显示。
+- 点击角色显示额度，再点角色或气泡正文即可收起；台词从设置单独打开。停留约 3 秒后自动收起，设置或按压状态不会无限延长显示。
 - 相同额度和重置时间的模型合并显示，可切换全部模型并翻页。显示合并不等于认定共享真实配额池。
 - 默认每 60 秒刷新；连接失败每 5 秒重试。读取失败显示连接状态或明确标注的上次数据，不生成虚构额度。
 - 右键角色或点击设置按钮打开分组设置。鼠标离开面板和设置按钮约 450 毫秒后收起，返回会取消；拖动滑块时保持打开，松开后继续判断。键盘操作不会被鼠标位置打断。
@@ -89,7 +91,21 @@ npm run test:ui
 
 ## 来源与许可
 
-- **代码、文档、原创啵声音效：MIT**，见 [LICENSE](LICENSE)。
+- **1.4.2 起，作者拥有权利的原创代码、文档、标志和合成音效：PolyForm Noncommercial 1.0.0**，仅授予非商业用途权利，见 [LICENSE](LICENSE) 和 [官方原文](licenses/PolyForm-Noncommercial-1.0.0.txt)。二次开发和再发布必须保留 Required Notice 中的作者 **Rakka-r1a**、仓库来源及上游署名。
+- 这是非商业用途的**源码公开项目**，不宣称符合 OSI 的开放源代码定义。1.4.1 及以前的 MIT 授权不追溯撤销，见 [历史 MIT 许可](LICENSE-MIT-legacy.txt)。第三方已有许可保持不变。
 - 固定画布、气泡路径、独立缩放和交互参考并移植自 [T7moris/GPT-Niang](https://github.com/T7moris/GPT-Niang)，参考提交 `6d7dd765ba4703ad5332e252f6420bdf1e88b3be`。保留其 MIT 声明，未复制龙娘立绘或音频。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - **猫娘立绘及含立绘截图：CC BY-NC-SA 4.0**。角色设计参考 ZipZipPipe，Q 版来源 ApprenTice；本图为 AI 辅助派生版本，并非 Google 官方形象。请保留署名、非商业使用、二创同协议；见 [assets/ATTRIBUTION.md](assets/ATTRIBUTION.md)。
 - 预构建页面所包含依赖的完整许可见 [docs/BUNDLED_LICENSES.txt](docs/BUNDLED_LICENSES.txt)。
+
+### 二次开发署名格式
+
+再发布须保留 [NOTICE](NOTICE)、适用许可及上游版权声明。可在衍生仓库 README / 软件说明中使用：
+
+```text
+本项目基于 Rakka-r1a 的 Antigravity Neko Quota 二次开发。
+原仓库：https://github.com/Rakka-r1a/antigravity-neko-quota
+二次开发作者：<你的名称>
+主要修改：<修改内容>
+本版本原创部分遵循 PolyForm Noncommercial 1.0.0，立绘遵循 CC BY-NC-SA 4.0。
+上游布局与交互：T7moris/GPT-Niang；角色设计参考：ZipZipPipe；Q版参考：ApprenTice。
+```

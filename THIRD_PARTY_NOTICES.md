@@ -6,7 +6,7 @@
 
 源仓库：https://github.com/T7moris/GPT-Niang
 
-本发布版本使用原创合成音效 assets/press-pop.wav 和 assets/release-pop.wav，按本仓库 MIT 许可提供；不包含上游音频。按下和松开分开播放，短按时松开音等待按压音结束后 60ms。
+本发布版本使用原创合成音效 assets/press-pop.wav 和 assets/release-pop.wav，1.4.2 起按本仓库 PolyForm Noncommercial 1.0.0 许可提供，历史 MIT 授权保留；不包含上游音频。按下和松开分开播放，短按时松开音等待按压音结束后 60ms。
 
 没有复制龙娘角色或图片；Gemini 派生立绘按 assets/ATTRIBUTION.md 的独立署名和许可处理。以下 MIT 许可适用于所使用的上游代码与配套非图像素材，图像不在其范围内。
 

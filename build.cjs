@@ -35,6 +35,7 @@ fs.writeFileSync(path.join(root,'docs/BUNDLED_LICENSES.txt'),[...packages].sort(
 console.log('BUILD_OK',Buffer.byteLength(html),'bytes;',packages.size,'bundled dependency licenses');
 
 // [FIX 2026.11.29] 固定提交下载时逐文件校验，不依赖 ZIP 或安装包。
+// [FIX 2026.11.29] 安装包的完整新旧许可和 Required Notice 均嵌入 LICENSE，保持旧更新器的文件白名单兼容。
 const runtimeFiles=['server.py','quota_backend.py','desktop_start.py','update_backend.py','preview.py','plugin.json','mcp_config.json','package.json','package-lock.json','LICENSE','THIRD_PARTY_NOTICES.md','desktop/main.cjs','desktop/preload.cjs','desktop/geometry.cjs','desktop/worker.py','ui/app-v3.html','assets/logo.svg','assets/press-pop.wav','assets/release-pop.wav','assets/gemini-bust-v5.png','assets/ATTRIBUTION.md','docs/BUNDLED_LICENSES.txt'];
 const crypto=require('node:crypto');
 // const files=Object.fromEntries(runtimeFiles.map(name=>[name,crypto.createHash('sha256').update(read(name)).digest('hex')])); // old: Windows 换行与 Git 原始文件可能不一致

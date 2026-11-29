@@ -8,13 +8,13 @@
 
 `gemini-bust-v3.png` 是本挂件的 AI 辅助派生图：透明半身、无嘴巴、平淡表情、半闭眼、克制高光。不是 ZipZipPipe 本人绘制的原始立绘，也不是 Google 官方角色。
 
-The derivative and screenshots containing it are licensed under **[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)**. Preserve attribution, source links and the same license; noncommercial use only. The repository's MIT source-code license does not cover this character art or screenshots.
+The derivative and screenshots containing it are licensed under **[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)**. Preserve attribution, source links and the same license; noncommercial use only. The repository's source-code license does not cover this character art or screenshots.
 
-派生立绘及包含立绘的截图按 **CC BY-NC-SA 4.0** 许可：保留署名和来源、非商业使用、二创同协议。代码的 MIT 许可不适用于角色图和截图。
+派生立绘及包含立绘的截图按 **CC BY-NC-SA 4.0** 许可：保留署名和来源、非商业使用、二创同协议。代码许可不适用于角色图和截图。
 
-`press-pop.wav` and `release-pop.wav` are original synthesized sounds, licensed under MIT with the code. `logo.svg` is covered by MIT.
+`press-pop.wav` and `release-pop.wav` are original synthesized sounds, licensed with the project author’s original contributions: PolyForm Noncommercial 1.0.0 starting at 1.4.2; previous MIT grants remain. The same applies to `logo.svg`.
 
-两段啵声音效为本项目原创合成，和代码一样按 MIT 许可提供。
+两段啵声音效与标志为本项目原创，1.4.2 起随原创代码采用 PolyForm Noncommercial 1.0.0；此前 MIT 授权保留。
 
 ## Refined version / 精修版本（2026-11-29）
 

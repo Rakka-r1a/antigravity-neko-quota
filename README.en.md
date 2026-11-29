@@ -2,6 +2,8 @@
 
 English | [中文](README.md)
 
+**Author: Rakka-r1a · Source available for noncommercial purposes · Preserve attribution and source in derivatives and redistribution**
+
 A Gemini catgirl quota companion for Antigravity. It appears near the host window's bottom-left corner, reads quota in the background, and shows a thought bubble when you release the character after a click.
 
 ![Companion showing explicitly labeled demo data](docs/quota-demo.png)
@@ -14,7 +16,7 @@ A Gemini catgirl quota companion for Antigravity. It appears near the host windo
 - Follows the Antigravity window; drag, dock left/right, and remember position and facing.
 - Squash on press, bounce on release, with original soft pop sounds, mute and volume controls.
 - Separate character and bubble scaling from 60% to 250%, preserving the upstream oval proportions. The complete canvas shrinks uniformly when the host is too small.
-- Release the character to show quota. Click the character again or click the bubble body to hide it directly. Quotes have a separate settings action. The bubble expires after about five seconds, even if settings or a held-pointer state remain active.
+- Release the character to show quota. Click the character again or click the bubble body to hide it directly. Quotes have a separate settings action. The bubble expires after about three seconds, even if settings or a held-pointer state remain active.
 - Compact grouping of models with identical quota and reset timestamps; full model pagination is available. Display grouping does not establish that models share a real quota pool.
 - Refreshes every 60 seconds by default, retrying failed connections every five seconds. Failed reads show a connection error or explicitly marked last-known data, never invented quota.
 - Right-click the character or use its settings button. Grouped settings close after the pointer stays outside the panel and trigger for about 450 ms; returning cancels dismissal. Slider drags remain active until release. Keyboard interaction is protected.
@@ -87,7 +89,22 @@ Bottom-left means the **Antigravity window's client area**, not a permanently to
 
 ## Credits and licenses
 
-- **Code, documentation and original pop sounds: MIT**, see [LICENSE](LICENSE).
+- **Starting with 1.4.2, the project author’s original code, documentation, logo and synthesized audio: PolyForm Noncommercial 1.0.0**. Only noncommercial-purpose permission is granted. Preserve Required Notice lines identifying **Rakka-r1a**, the original repository and upstream authors in derivatives and redistribution. See [LICENSE](LICENSE) and the [official license text](licenses/PolyForm-Noncommercial-1.0.0.txt).
+- This is a **noncommercial source-available project**, not an OSI Open Source claim. MIT grants for versions 1.4.1 and earlier remain unchanged; see [legacy MIT license](LICENSE-MIT-legacy.txt). Existing third-party permissions remain unaffected.
 - Fixed canvas, bubble geometry, independent scaling and interactions are ported/adapted from [T7moris/GPT-Niang](https://github.com/T7moris/GPT-Niang), commit `6d7dd765ba4703ad5332e252f6420bdf1e88b3be`. Its MIT notices are retained. No dragon character art or upstream audio is shipped. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Character art and screenshots containing it: CC BY-NC-SA 4.0**. Character design reference: ZipZipPipe; chibi reference: ApprenTice. This is an AI-assisted derivative, not an official Google character. Preserve attribution, use noncommercially, and share adaptations under the same license. See [assets/ATTRIBUTION.md](assets/ATTRIBUTION.md).
 - Full licenses for modules embedded in the prebuilt UI: [docs/BUNDLED_LICENSES.txt](docs/BUNDLED_LICENSES.txt).
+
+### Attribution for derivatives
+
+Redistributions must include [NOTICE](NOTICE), applicable licenses and upstream copyright notices. Use a credit such as:
+
+```text
+Based on Antigravity Neko Quota by Rakka-r1a.
+Original repository: https://github.com/Rakka-r1a/antigravity-neko-quota
+Modification author: <your name>
+Changes: <describe your modifications>
+Original project contributions in this version: PolyForm Noncommercial 1.0.0.
+Character art: CC BY-NC-SA 4.0.
+Upstream layout/interaction: T7moris/GPT-Niang. Character references: ZipZipPipe / ApprenTice.
+```

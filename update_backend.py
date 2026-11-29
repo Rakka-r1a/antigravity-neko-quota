@@ -14,10 +14,10 @@ REPOSITORY = "Rakka-r1a/antigravity-neko-quota"
 _lock = threading.Lock()
 # [FIX 2026.11.29] 更新只允许触及插件文件，不触及用户数据、Git 元数据或系统运行时。
 ROOT_FILES = {"server.py", "quota_backend.py", "desktop_start.py", "update_backend.py", "preview.py",
-    "plugin.json", "mcp_config.json", "package.json", "package-lock.json", "LICENSE", "THIRD_PARTY_NOTICES.md"}
+    "plugin.json", "mcp_config.json", "package.json", "package-lock.json", "LICENSE", "NOTICE", "LICENSE-MIT-legacy.txt", "THIRD_PARTY_NOTICES.md"}
 SUB_FILES = {"desktop/main.cjs", "desktop/preload.cjs", "desktop/geometry.cjs", "desktop/worker.py",
     "ui/app-v3.html", "assets/logo.svg", "assets/press-pop.wav", "assets/release-pop.wav",
-    "assets/ATTRIBUTION.md", "docs/BUNDLED_LICENSES.txt"}
+    "assets/ATTRIBUTION.md", "docs/BUNDLED_LICENSES.txt", "licenses/PolyForm-Noncommercial-1.0.0.txt"}
 
 
 def version(value):

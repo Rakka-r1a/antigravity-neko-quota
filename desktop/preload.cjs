@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('nekoDesktop',Object.freeze({
   passthrough:ignore=>ipcRenderer.send('neko:passthrough',ignore),
   onShown:callback=>{const handler=()=>callback();ipcRenderer.on('neko:shown',handler);return ()=>ipcRenderer.removeListener('neko:shown',handler);},
   onFacing:callback=>{const handler=(_event,value)=>callback(value);ipcRenderer.on('neko:facing',handler);return ()=>ipcRenderer.removeListener('neko:facing',handler);},
+  // [FIX 2026.12.01] 原生端只传布局边长，位置变化不会重算立绘比例。
+  onCanvasSide:callback=>{const handler=(_event,value)=>callback(value);ipcRenderer.on('neko:canvas-side',handler);return ()=>ipcRenderer.removeListener('neko:canvas-side',handler);},
   settingsOpen:open=>ipcRenderer.send('neko:settings-open',open), // [FIX 2026.11.29] 设置操作期间保持原生窗口可交互。
   hold:held=>ipcRenderer.send('neko:hold',held), // [FIX 2026.11.28] 对齐上游按下即暂停位置跟随的行为。
 }));

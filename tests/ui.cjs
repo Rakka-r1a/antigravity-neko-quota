@@ -7,7 +7,15 @@ const executable=process.env.CHROME_PATH||[process.env.PROGRAMFILES,process.env[
 if(!executable)throw Error('请用 CHROME_PATH 指定 Chrome 或 Chromium 可执行文件');
 const html=fs.readFileSync(path.join(plugin,'ui/app-v3.html'),'utf8');
 const reset=new Date(Date.now()+6*86400000).toISOString();
-const fixture={ok:true,fetchedAt:new Date().toISOString(),groups:[{title:'Gemini',remainingPercent:1,resetTime:reset},{title:'Claude',remainingPercent:100,resetTime:reset},{title:'GPT',remainingPercent:100,resetTime:reset}],models:[{label:'Gemini Pro',remainingPercent:1,resetTime:reset},{label:'Gemini Flash',remainingPercent:1,resetTime:reset},{label:'Claude',remainingPercent:100,resetTime:reset},{label:'GPT',remainingPercent:100,resetTime:reset}],account:{promptCredits:500,flowCredits:100}};
+const fixture={ok:true,quotaSource:'summary',fetchedAt:new Date().toISOString(),
+ groups:[
+  {title:'Gemini',window:'5h',remainingPercent:42,resetTime:new Date(Date.now()+3600000).toISOString()},
+  {title:'Gemini',window:'weekly',remainingPercent:64,resetTime:reset},
+  {title:'Claude / GPT',window:'5h',remainingPercent:81,resetTime:new Date(Date.now()+7200000).toISOString()},
+  {title:'Claude / GPT',window:'weekly',remainingPercent:92,resetTime:reset},
+ ],
+ models:[{label:'Gemini Pro',remainingPercent:1,resetTime:reset},{label:'Gemini Flash',remainingPercent:1,resetTime:reset},{label:'Claude',remainingPercent:100,resetTime:reset},{label:'GPT',remainingPercent:100,resetTime:reset}],
+ account:{promptCredits:500,flowCredits:100}};
 const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html');res.end(html);});
 (async()=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -31,16 +39,31 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
   assert.ok(Math.abs((await page.$eval('#character',e=>e.getBoundingClientRect().width))-girl)<.1);ok('208 by 208 character frame matches upstream');
   assert.deepEqual([requested.width,requested.height],[frame,frame]);ok('378 square source canvas requested');
   const rect=await (await page.$('#character')).boundingBox();const cx=rect.x+rect.width*.52,cy=rect.y+rect.height*.55;
+  const artSize=()=>page.$eval('#character-art',e=>{const {width,height}=e.getBoundingClientRect();return [width,height];});
+  const idleSize=await artSize();
   await page.mouse.move(cx,cy);await page.mouse.down();await wait(270);
   assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');
-  const matrix=await page.$eval('#pose',e=>getComputedStyle(e).transform);assert.match(matrix,/1\.05/);assert.match(matrix,/0\.88/);ok('source press scales 1.05 by 0.88 and does not show quota');
+  assert.deepEqual(await artSize(),idleSize);ok('holding the character never changes its dimensions');
   await page.waitForFunction(()=>window.__played.length===1);assert.ok(Math.abs((await page.evaluate(()=>window.__played[0].duration))-.095)<.001);ok('original soft press WAV plays on pointerdown');
   if(process.env.TEST_ARTIFACTS){fs.mkdirSync(process.env.TEST_ARTIFACTS,{recursive:true});await page.screenshot({path:path.join(process.env.TEST_ARTIFACTS,'pressed-demo.png'),fullPage:true});}
-  await page.mouse.up();await wait(570);
+  await page.mouse.up();
+  await page.waitForFunction(()=>document.querySelector('#pose').getAnimations().length===1);
+  await wait(570);
+  assert.deepEqual(await artSize(),idleSize);ok('confirmed click plays the bounce and returns to normal size');
   assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'quota');assert.equal(await page.$$eval('.quota-item',e=>e.length),2);ok('quota appears after release with two source-sized rows');
   await page.waitForFunction(()=>window.__played.length===2);assert.ok(Math.abs((await page.evaluate(()=>window.__played[1].duration))-.145)<.001);ok('original soft release WAV plays after release');
   assert.equal(await page.$eval('#quote',e=>e.hidden),true);ok('background low quota does not create face-covering speech');
-  const labels=await page.$$eval('.quota-label',e=>e.map(x=>x.textContent));assert.deepEqual(labels,['Gemini','Claude / GPT']);ok('identical Claude and GPT values merge for compact display');
+  const labels=()=>page.$$eval('.quota-label',e=>e.map(x=>x.textContent));
+  const percentages=()=>page.$$eval('.quota-percent',e=>e.map(x=>x.textContent));
+  assert.equal(await page.$eval('#scene h1',e=>e.textContent),'Gemini');
+  assert.deepEqual(await labels(),['5 小时','每周']);
+  assert.deepEqual(await percentages(),['42%','64%']);
+  await page.click('#next');
+  assert.equal(await page.$eval('#scene h1',e=>e.textContent),'Claude / GPT');
+  assert.deepEqual(await labels(),['5 小时','每周']);
+  assert.deepEqual(await percentages(),['81%','92%']);
+  ok('both pooled pages show the authoritative windows, ignoring legacy per-model 100%');
+  await page.click('#previous');
   const pathBounds=await page.$eval('#bubble-path',e=>({width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height}));assert.ok(pathBounds.width/pathBounds.height>1.5);ok('bubble remains horizontal ellipse');
   if(process.env.TEST_ARTIFACTS)await page.screenshot({path:path.join(process.env.TEST_ARTIFACTS,'quota-demo.png'),fullPage:true});
   // [FIX 2026.11.29] 回归用户实际操作：已展开时再点角色必须收起，不能重新续期。
@@ -49,13 +72,18 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
   const shortBubbleStarted=Date.now();await page.click('#character');await wait(570);
   await page.waitForFunction(()=>document.querySelector('#viewport').dataset.scene==='hidden',{timeout:4500});
   const shortBubbleDuration=Date.now()-shortBubbleStarted;assert.ok(shortBubbleDuration>=3000&&shortBubbleDuration<4500);ok('bubble stays three seconds then finishes hiding within 4.5 seconds including animation');
-  // [FIX 2026.11.29] 在鼠标仍按住时验证实际变换，而非只检查松开后的最终状态。
+  // [FIX 2026.12.01] 逐像素移动，每步等动画时间，验收阈值前后角色宽高一致。
   await page.mouse.move(cx,cy);await page.mouse.down();await wait(270);
-  await page.mouse.move(cx+1,cy+1);assert.equal(await page.$eval('#pose',e=>e.classList.contains('pressed')),true);ok('movement below threshold keeps click press feedback');
-  await page.mouse.move(cx+25,cy-20,{steps:5});
-  assert.deepEqual(await page.$eval('#pose',e=>({pressed:e.classList.contains('pressed'),dragging:e.classList.contains('dragging'),transform:getComputedStyle(e).transform,transition:getComputedStyle(e).transitionDuration})),{pressed:false,dragging:true,transform:'none',transition:'0s'});ok('mid-drag pose immediately has normal proportions with no squash transition');
-  await wait(300);assert.equal(await page.$eval('#pose',e=>getComputedStyle(e).transform),'none');ok('holding a drag never restores squash');
+  assert.deepEqual(await artSize(),idleSize);
+  for(let i=1;i<=8;i++){
+   await page.mouse.move(cx+i,cy);await wait(250);
+   assert.deepEqual(await artSize(),idleSize,`slow drag at step ${i}`);
+   assert.equal(await page.$eval('#character',e=>e.classList.contains('dragging')),i>=3);
+  }
+  assert.deepEqual(await page.evaluate(()=>window.__moves.reduce(([x,y],[dx,dy])=>[x+dx,y+dy],[0,0])),[8,0]);
+  ok('slow one-pixel drag preserves both dimensions before and after the threshold');
   await page.mouse.up();await wait(100);
+  assert.deepEqual(await artSize(),idleSize);
   assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');assert.ok(await page.evaluate(()=>window.__moves.length>0&&window.__finished===1));assert.equal(await page.evaluate(()=>window.__held.at(-1)),false);ok('drag releases capture without opening quota');
   // [FIX 2026.11.29] 系统取消及丢失捕获必须清除按压和拖动，且不得误触额度气泡。
   for(const type of ['pointercancel','lostpointercapture']){

@@ -220,9 +220,10 @@ def _build_summary_text(snapshot: dict[str, Any]) -> str:
             f"Credits: Prompt {acc.get('promptCredits')} / Flow {acc.get('flowCredits')}"
         )
     for g in snapshot.get("groups") or []:
-        lines.append(
-            f"- {g['title']} ({g['modelCount']}个模型): 剩余 {g['remainingPercent']}% ({g['resetCountdown']})"
-        )
+        # lines.append(f"- {g['title']} ({g['modelCount']}个模型): 剩余 {g['remainingPercent']}% ({g['resetCountdown']})")  # old: 所有行都来自单模型额度
+        window = {"5h": "5 小时", "weekly": "每周"}.get(g.get("window"))
+        label = f"{g['title']} · {window}" if window else f"{g['title']}（模型明细）"
+        lines.append(f"- {label}: 剩余 {g['remainingPercent']}% ({g['resetCountdown']})")
     return "\n".join(lines)
 
 

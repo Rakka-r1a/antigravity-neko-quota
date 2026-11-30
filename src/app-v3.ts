@@ -2,15 +2,15 @@ import {App,applyDocumentTheme,applyHostStyleVariables} from '@modelcontextproto
 import {SOURCE,layout} from './source-layout';
 
 // [FIX 2026.11.28] 按龙娘源码移植画布与状态机；V1.2 源文件和安装页面均保留。
-type Item={title?:string;label?:string;remainingPercent:number;resetTime:string;resetCountdown?:string;modelCount?:number;modelsPreview?:string};
-type Snapshot={ok:boolean;error?:string;fetchedAt:string;groups:Item[];models:Item[];account?:{planName?:string;promptCredits?:number|null;flowCredits?:number|null}};
+type Item={title?:string;label?:string;window?:'5h'|'weekly';remainingPercent:number;resetTime:string;resetCountdown?:string;modelCount?:number;modelsPreview?:string};
+type Snapshot={ok:boolean;error?:string;fetchedAt:string;quotaSource?:'summary'|'legacy';groups:Item[];models:Item[];account?:{planName?:string;promptCredits?:number|null;flowCredits?:number|null}};
 type Settings={scale:number;bubbleScale:number;auto:boolean;all:boolean;credits:boolean;motion:boolean;sound:boolean;autoUpdate:boolean;volume:number};
 type Bridge={quota:()=>Promise<Snapshot>;state:()=>Promise<unknown>;save:(s:unknown)=>Promise<unknown>;moveBy:(x:number,y:number)=>void;finishMove:()=>void;dock:(side:string)=>void;resize:(size:unknown)=>void;passthrough:(ignore:boolean)=>void;hold?:(held:boolean)=>void;checkUpdate?:()=>Promise<UpdateInfo>;installUpdate?:()=>Promise<UpdateInfo>;restart?:()=>void;onPointer?:(fn:(p:{x:number;y:number})=>void)=>void;settingsOpen?:(open:boolean)=>void;onShown:(fn:()=>void)=>void;onFacing?:(fn:(side:string)=>void)=>void};
 type UpdateInfo={ok:boolean;currentVersion?:string;latestVersion?:string;available?:boolean;canInstall?:boolean;installed?:boolean;message?:string};
 // const VERSION='1.4.3'; // old: 前端硬编码版本
 declare const __NEKO_VERSION__:string;
 const VERSION=__NEKO_VERSION__; // [FIX 2026.11.29] 构建从 package.json 注入。
-const native=(window as Window&{nekoDesktop?:Bridge}).nekoDesktop;
+const native=(window as Window&{nekoDesktop?:Bridge&{onCanvasSide?:(fn:(side:number)=>void)=>void}}).nekoDesktop;
 const standalone=window.parent===window;
 const query=new URLSearchParams(location.search),demo=standalone&&query.get('demo')==='1';
 const app=new App({name:'Neko Quota',version:VERSION},{});
@@ -21,6 +21,7 @@ let mode:'hidden'|'quota'|'quote'='hidden',closing=false,sceneEpoch=0,sceneStart
 let pageIndex=0,quoteIndex=0,menuOpen=false,held=false,suppressClick=false,displayFixedTime=false;
 // let lastNativeSide=0,alpha:HTMLCanvasElement|null=null; // old: 初版固定画布
 let lastNativeLayout='',alpha:HTMLCanvasElement|null=null; // [FIX 2026.11.28] 独立缩放时同步角色落点，供原生拖动镜像补偿。
+let nativeCanvasSide:number|undefined;
 const animations:Animation[]=[];
 const key='neko-quota:settings:v3';
 const safe=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -50,7 +51,8 @@ function applyLayout(requestNative=true){
   // if(native&&requestNative&&state.side!==lastNativeSide){lastNativeSide=state.side;native.resize({width:state.side,height:state.side});} // old: 初版固定画布
   const nativeLayout={width:state.side,height:state.side,girlLeft:state.girlLeft};const signature=JSON.stringify(nativeLayout);
   if(native&&requestNative&&signature!==lastNativeLayout){lastNativeLayout=signature;native.resize(nativeLayout);} // [FIX 2026.11.28] 对齐上游拖过中线时保持抓取位置的逻辑。
-  const side=native?Math.min(innerWidth,innerHeight):Math.min(innerWidth,state.side);
+  // const side=native?Math.min(innerWidth,innerHeight):Math.min(innerWidth,state.side); // old: 移动时系统逻辑像素舍入会引起缩放
+  const side=native?(nativeCanvasSide??Math.min(innerWidth,innerHeight)):Math.min(innerWidth,state.side);
   $('viewport').style.width=side+'px';$('viewport').style.height=side+'px';$('canvas').style.transform=`scale(${side/SOURCE.frame})`;
   place($('character'),{x:state.girlLeft,y:state.girlTop,size:state.girlSize});
   place($('bubble-mount'),{x:state.bubbleLeft,y:state.bubbleTop});$('bubble-mount').style.transform=`scale(${state.bubble})`;
@@ -61,13 +63,30 @@ function applyLayout(requestNative=true){
 }
 function rows():Item[]{
   if(!snapshot?.ok)return [];
-  const input=(settings.all?snapshot.models:snapshot.groups)||[];
+  // const input=(settings.all?snapshot.models:snapshot.groups)||[]; // old: 合并新旧额度会混淆时间窗口
+  const showModels=settings.all||snapshot.quotaSource==='legacy';
+  const input=(showModels?snapshot.models:snapshot.groups)||[];
   const valid=input.filter(row=>row&&pct(row.remainingPercent)!==null);
-  if(settings.all)return valid;
+  if(showModels||snapshot.quotaSource==='summary')return valid;
   // 同数值、同重置时间仅作显示合并，不据此声称存在共享配额池。
   const groups=new Map<string,Item>();
   for(const row of valid){const id=`${row.remainingPercent}|${row.resetTime}`,old=groups.get(id);if(old){const titles=new Set(`${old.title} / ${row.title||row.label}`.split(' / '));old.title=[...titles].join(' / ');old.modelsPreview=[old.modelsPreview,row.modelsPreview||row.label||row.title].filter(Boolean).join(', ');old.modelCount=(old.modelCount||1)+(row.modelCount||1);}else groups.set(id,{...row,title:row.title||row.label});}
   return [...groups.values()].sort((a,b)=>a.remainingPercent-b.remainingPercent);
+}
+const windowLabel=(row:Item)=>row.window==='5h'?'5 小时':row.window==='weekly'?'每周':'';
+// [FIX 2026.12.01] 每页显示一个官方模型组，两个窗口永远各占一行。
+function quotaPages(all:Item[]){
+  if(!settings.all&&snapshot?.quotaSource==='summary'){
+    const groups=new Map<string,Item[]>();
+    for(const row of all){
+      const title=row.title||'模型';
+      if(!groups.has(title))groups.set(title,[]);
+      groups.get(title)!.push(row);
+    }
+    if(groups.size)return [...groups].map(([title,items])=>({title,items}));
+  }
+  const title=snapshot?.ok&&snapshot.quotaSource==='legacy'?'模型额度 · 旧接口':settings.all?'单模型额度':'剩余额度';
+  return Array.from({length:Math.max(1,Math.ceil(all.length/2))},(_,i)=>({title,items:all.slice(i*2,i*2+2)}));
 }
 function resetText(row:Item){
   const target=Date.parse(row.resetTime);if(!Number.isFinite(target))return row.resetCountdown||'未提供重置时间';
@@ -78,19 +97,22 @@ function resetText(row:Item){
 }
 function renderQuota(){
   ($('refresh') as HTMLButtonElement).disabled=refreshing;$('refresh').setAttribute('aria-busy',String(refreshing));
-  const all=rows(),pages=Math.max(1,Math.ceil(all.length/2));pageIndex=Math.max(0,Math.min(pageIndex,pages-1));
-  const visible=all.slice(pageIndex*2,pageIndex*2+2);
+  // const visible=all.slice(pageIndex*2,pageIndex*2+2); // old: 固定两行切分可能混合两个模型组
+  const all=rows(),sections=quotaPages(all),pages=sections.length;
+  pageIndex=Math.max(0,Math.min(pageIndex,pages-1));
+  const {title,items:visible}=sections[pageIndex];
+  $('scene').querySelector('h1')!.textContent=title;
   if(!snapshot)$('quota-list').innerHTML='<p class="empty">正在读取额度…</p>';
   else if(!snapshot.ok)$('quota-list').innerHTML=`<p class="empty">${safe(snapshot.error||'暂时读取不到额度')}<br>点击刷新重试</p>`;
   else if(!visible.length)$('quota-list').innerHTML='<p class="empty">当前服务未返回额度</p>';
-  else $('quota-list').innerHTML=visible.map(row=>{const n=pct(row.remainingPercent)!,label=row.title||row.label||'模型',tier=n<20?'low':n<50?'mid':'high';return `<div class="quota-item" data-tier="${tier}"><div class="quota-row"><span class="quota-label" title="${safe(row.modelsPreview||label)}">${safe(label)}</span><span class="quota-percent">${Number.isInteger(n)?n:n.toFixed(1)}%</span></div><div class="bar" role="meter" aria-label="${safe(label)} 剩余额度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${n}"><span class="fill" style="transform:scaleX(${n/100})"></span></div><div class="reset">${safe(resetText(row))}</div></div>`;}).join('');
+  else $('quota-list').innerHTML=visible.map(row=>{const n=pct(row.remainingPercent)!,label=windowLabel(row)||row.title||row.label||'模型',tier=n<20?'low':n<50?'mid':'high';return `<div class="quota-item" data-tier="${tier}"><div class="quota-row"><span class="quota-label" title="${safe(row.modelsPreview||label)}">${safe(label)}</span><span class="quota-percent">${Number.isInteger(n)?n:n.toFixed(1)}%</span></div><div class="bar" role="meter" aria-label="${safe(label)} 剩余额度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${n}"><span class="fill" style="transform:scaleX(${n/100})"></span></div><div class="reset">${safe(resetText(row))}</div></div>`;}).join('');
   $('pager').hidden=pages===1;$('page-label').textContent=`${pageIndex+1}/${pages}`;
   const account=snapshot?.account,credits=[];
   if(account?.promptCredits!=null)credits.push('Prompt '+account.promptCredits);if(account?.flowCredits!=null)credits.push('Flow '+account.flowCredits);
   $('meta').textContent=credits.join(' / ');$('meta').hidden=!settings.credits||pages>1||!!refreshError;
   $('notice').hidden=!refreshError;$('notice').textContent=refreshError?'刷新失败，显示上次数据':'';
-  $('bubble-mount').title=all.map(row=>`${row.title||row.label}：${row.remainingPercent}% ${resetText(row)}`).concat(credits).join('\n');
-  $('mode').textContent=settings.all?'按相同额度合并':'查看全部模型';$('auto').textContent=`自动刷新：${settings.auto?'开':'关'}`;$('credits').textContent=`Credits：${settings.credits?'显示':'隐藏'}`;$('motion').textContent=`交互动画：${settings.motion?'开':'关'}`;$('sound').textContent=`按压音效：${settings.sound?'开':'静音'}`;
+  $('bubble-mount').title=all.map(row=>`${row.title||row.label}${row.window?' · '+windowLabel(row):''}：${row.remainingPercent}% ${resetText(row)}`).concat(credits).join('\n');
+  $('mode').textContent=settings.all?'查看分组限额':'查看全部模型';$('auto').textContent=`自动刷新：${settings.auto?'开':'关'}`;$('credits').textContent=`Credits：${settings.credits?'显示':'隐藏'}`;$('motion').textContent=`交互动画：${settings.motion?'开':'关'}`;$('sound').textContent=`按压音效：${settings.sound?'开':'静音'}`;
   $('show-quota').textContent=mode==='quota'?'收起额度':'查看额度';
 }
 function accept(value:unknown){if(!value||typeof value!=='object'||typeof (value as Snapshot).ok!=='boolean')throw Error('额度服务返回格式无效');const next=value as Snapshot;if(!next.ok&&snapshot?.ok)refreshError=next.error||'读取失败';else{snapshot=next;refreshError='';}renderQuota();}
@@ -222,7 +244,7 @@ $('reset-size').addEventListener('click',()=>{settings.scale=settings.bubbleScal
 for(const [id,name] of [['mode','all'],['auto','auto'],['credits','credits'],['motion','motion'],['sound','sound']] as const)$(id).addEventListener('click',()=>{settings[name]=!settings[name];pageIndex=0;if(name==='auto')schedule();if(name==='sound'&&!settings.sound)stopSound();applySettings();});
 $('show-quota').addEventListener('click',()=>{toggleMenu(false);mode==='quota'?hideScene():openScene('quota');});$('show-quote').addEventListener('click',()=>{toggleMenu(false);openScene('quote');});
 for(const id of ['refresh','refresh-menu'])$(id).addEventListener('click',event=>{event.stopPropagation();void refresh();if(mode!=='hidden')renewTtl();});
-for(const [id,delta] of [['previous',-1],['next',1]] as const)$(id).addEventListener('click',event=>{event.stopPropagation();const pages=Math.max(1,Math.ceil(rows().length/2));pageIndex=(pageIndex+delta+pages)%pages;renderQuota();renewTtl();});
+for(const [id,delta] of [['previous',-1],['next',1]] as const)$(id).addEventListener('click',event=>{event.stopPropagation();const pages=quotaPages(rows()).length;pageIndex=(pageIndex+delta+pages)%pages;renewTtl();});
 for(const id of ['bubble','tail','tail-near'])$(id).addEventListener('click',event=>{if((event.target as Element).closest('button,input')&&event.currentTarget!==event.target)return;nextScene();});
 $('menu-button').addEventListener('click',event=>{event.stopPropagation();toggleMenu(!menuOpen);});$('close-menu').addEventListener('click',()=>toggleMenu(false));
 for(const side of ['left','right'])$('dock-'+side).addEventListener('click',()=>{native?.dock(side);$('facing').style.setProperty('--facing',side==='left'?'-1':'1');toggleMenu(false);});
@@ -230,28 +252,51 @@ document.addEventListener('click',event=>{if(menuOpen&&!settingsGesture&&!$('men
 document.addEventListener('keydown',event=>{if(event.key==='Escape')toggleMenu(false);});
 $('character').addEventListener('contextmenu',event=>{event.preventDefault();toggleMenu(true);});
 let pointer:number|undefined,x=0,y=0,lastX=0,lastY=0,moved=false;
-$('character').addEventListener('pointerdown',event=>{if(event.button!==0)return;pointer=event.pointerId;held=true;moved=false;suppressClick=false;x=lastX=event.screenX;y=lastY=event.screenY;native?.hold?.(true);native?.passthrough(false);$('character').setPointerCapture(pointer);$('pose').classList.add('pressed');pressSound();});
+let tapAnimation:Animation|undefined;
+function playTap(){
+  tapAnimation?.cancel();
+  if(!motion())return;
+  tapAnimation=$('pose').animate([
+    {transform:'none',offset:0},
+    {transform:`scale(${SOURCE.pressX},${SOURCE.pressY})`,offset:.3},
+    {transform:'none',offset:1},
+  ],{duration:SOURCE.pressMs,easing:'ease-in-out'});
+}
+// $('character').addEventListener('pointerdown',event=>{if(event.button!==0)return;pointer=event.pointerId;held=true;moved=false;suppressClick=false;x=lastX=event.screenX;y=lastY=event.screenY;native?.hold?.(true);native?.passthrough(false);$('character').setPointerCapture(pointer);$('pose').classList.add('pressed');pressSound();}); // old: 慢拖在阈值两侧切换尺寸
+// [FIX 2026.12.01] 按住时点击与拖动尚未分开，保持原比例；只有确认点击才播放形变。
+$('character').addEventListener('pointerdown',event=>{
+  if(event.button!==0||pointer!==undefined)return;
+  tapAnimation?.cancel();
+  pointer=event.pointerId;held=true;moved=false;suppressClick=false;
+  x=lastX=event.screenX;y=lastY=event.screenY;
+  $('character').setPointerCapture(pointer);
+  native?.hold?.(true);native?.passthrough(false);
+  pressSound();
+});
 // $('character').addEventListener('pointermove',event=>{if(pointer!==event.pointerId)return;const dx=event.screenX-x,dy=event.screenY-y;if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;moved=true;$('character').classList.add('dragging');native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;}); // old: 拖动期间仍保持按压形变
 // [FIX 2026.11.29] 超过移动阈值即切换到拖动状态，立即恢复正常比例，点击仍保留按压回弹。
 $('character').addEventListener('pointermove',event=>{
   if(pointer!==event.pointerId)return;
   const dx=event.screenX-x,dy=event.screenY-y;
   if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;
-  if(!moved){moved=true;$('pose').classList.remove('pressed');$('pose').classList.add('dragging');$('character').classList.add('dragging');}
+  if(!moved){moved=true;$('character').classList.add('dragging');}
   native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;
 });
 function release(cancelled=false){
   // if(pointer===undefined)return;pointer=undefined;held=false;$('pose').classList.remove('pressed');$('character').classList.remove('dragging'); // old: 仅清除角色拖动状态
   // [FIX 2026.11.29] 松开、取消及丢失指针捕获共用清理路径，避免下一次点击残留拖动样式。
-  if(pointer===undefined)return;pointer=undefined;held=false;$('pose').classList.remove('pressed','dragging');$('character').classList.remove('dragging');
-  if(cancelled)stopSound();else releaseSound();
-  if(moved){native?.finishMove();$('move-status').textContent='位置已记住';}else if(!cancelled)clickCharacter();
+  if(pointer===undefined)return;pointer=undefined;held=false;$('character').classList.remove('dragging');
+  if(cancelled||moved)stopSound();else releaseSound();
+  if(moved){native?.finishMove();$('move-status').textContent='位置已记住';}
+  else if(!cancelled){playTap();clickCharacter();}
   native?.hold?.(false);suppressClick=true;setTimeout(()=>{suppressClick=false;},0);
 }
-$('character').addEventListener('pointerup',()=>release());$('character').addEventListener('pointercancel',()=>release(true));$('character').addEventListener('lostpointercapture',()=>release(true));
+for(const type of ['pointerup','pointercancel','lostpointercapture'] as const){
+  $('character').addEventListener(type,event=>{if(event.pointerId===pointer)release(type!=='pointerup');});
+}
 // $('character').addEventListener('click',()=>{if(suppressClick)return;pressSound();releaseSound();clickCharacter();}); // old: 定时清除标记可能放过延迟到达的鼠标 click
 // [FIX 2026.11.29] 鼠标在 pointerup 已完成一次切换；click 仅处理键盘或辅助功能的零次点击，避免延迟事件再次打开。
-$('character').addEventListener('click',event=>{if(event.detail!==0||suppressClick)return;pressSound();releaseSound();clickCharacter();});
+$('character').addEventListener('click',event=>{if(event.detail!==0||suppressClick||held)return;pressSound();releaseSound();playTap();clickCharacter();});
 $('character').addEventListener('keydown',event=>{const moves:Record<string,[number,number]>={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,-15],ArrowDown:[0,15]};if(moves[event.key]){event.preventDefault();native?.moveBy(...moves[event.key]);native?.finishMove();$('move-status').textContent='已用方向键移动挂件';}});
 function characterPixel(clientX:number,clientY:number){
   const image=$('character-art') as HTMLImageElement;if(!image.complete||!image.naturalWidth)return false;
@@ -265,6 +310,12 @@ if(native){
   document.addEventListener('pointermove',event=>{if(held)return;if(menuOpen){native.passthrough(false);return;}const target=document.elementFromPoint(event.clientX,event.clientY);let hit=!!target?.closest('.scene,.quote,.bubble-path,.dot,.menu-button,.menu');if(target?.closest('.character'))hit=characterPixel(event.clientX,event.clientY);native.passthrough(!hit);});
   native.onPointer?.(menuPointer); // [FIX 2026.11.29] 原生只读鼠标位置使移到窗口外也能收起。
   native.onFacing?.(side=>$('facing').style.setProperty('--facing',side==='right'?'-1':'1'));
+  native.onCanvasSide?.(side=>{
+    if(Number.isFinite(side)&&side>0){
+      nativeCanvasSide=side;
+      applyLayout(false);
+    }
+  });
   native.onShown(()=>{expireScene();if(settings.auto&&Date.now()-lastAttempt>5000)void refresh();});
 }
 window.addEventListener('resize',()=>applyLayout(false));

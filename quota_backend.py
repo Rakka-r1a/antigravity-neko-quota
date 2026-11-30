@@ -40,14 +40,22 @@ def _local_address(address: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
-def _status(address: str, csrf: str) -> dict[str, Any]:
-    url = _local_address(address) + "/exa.language_server_pb.LanguageServerService/GetUserStatus"
+def _quota_rpc(address: str, csrf: str, method: str) -> dict[str, Any]:
+    # [FIX 2026.12.01] 两个只读接口共用本机连接和禁止重定向的规则。
+    url = _local_address(address) + "/exa.language_server_pb.LanguageServerService/" + method
     req = urllib.request.Request(url, data=b"{}", headers={
-        "Content-Type": "application/json", "x-codeium-csrf-token": csrf,
+        "Content-Type": "application/json", "Connect-Protocol-Version": "1", "x-codeium-csrf-token": csrf,
     }, method="POST")
     with _opener.open(req, timeout=2) as response:
         data = json.load(response)
-    if not isinstance(data, dict) or not isinstance(data.get("userStatus"), dict):
+    if not isinstance(data, dict):
+        raise ValueError("本机服务未返回有效对象")
+    return data
+
+
+def _status(address: str, csrf: str) -> dict[str, Any]:
+    data = _quota_rpc(address, csrf, "GetUserStatus")
+    if not isinstance(data.get("userStatus"), dict):
         raise ValueError("本机服务未返回账号状态")
     return data
 
@@ -200,6 +208,65 @@ def normalize_status(raw: dict[str, Any], now: dt.datetime | None = None) -> dic
         groups=groups, models=models)
 
 
+# [FIX 2026.12.01] 直接使用宿主额度汇总中的窗口和配额池，不按旧模型的数值猜测分组。
+_QUOTA_BUCKETS = {
+    "gemini-5h": ("Gemini", "5h"),
+    "gemini-weekly": ("Gemini", "weekly"),
+    "3p-5h": ("Claude / GPT", "5h"),
+    "3p-weekly": ("Claude / GPT", "weekly"),
+    "gemini-argon-wtu-weekly": ("Gemini 4 Argon", "weekly"),
+}
+
+
+def _summary_rows(raw: dict[str, Any], now: dt.datetime) -> list[dict[str, Any]]:
+    response = raw.get("response")
+    groups = response.get("groups") if isinstance(response, dict) else None
+    if not isinstance(groups, list):
+        return []
+    rows = {}
+    for group in groups:
+        buckets = group.get("buckets") if isinstance(group, dict) else None
+        if not isinstance(buckets, list):
+            continue
+        for bucket in buckets:
+            if not isinstance(bucket, dict) or bucket.get("disabled", False) is not False:
+                continue
+            bucket_id = bucket.get("bucketId")
+            mapping = _QUOTA_BUCKETS.get(bucket_id) if isinstance(bucket_id, str) else None
+            if not mapping or bucket.get("window") != mapping[1]:
+                continue
+            fraction = bucket.get("remainingFraction")
+            if type(fraction) not in (int, float) or not 0 <= fraction <= 1:
+                continue
+            title, window = mapping
+            reset = bucket.get("resetTime")
+            reset = reset if isinstance(reset, str) else ""
+            rows.setdefault(bucket_id, dict(
+                title=title, window=window, remainingFraction=fraction,
+                remainingPercent=math.floor(fraction * 100 + .5), resetTime=reset,
+                resetCountdown=countdown(reset, now),
+            ))
+    return [rows[key] for key in _QUOTA_BUCKETS if key in rows]
+
+
+def _read_snapshot(address: str, token: str) -> dict[str, Any]:
+    now = dt.datetime.now(dt.timezone.utc)
+    try:
+        groups = _summary_rows(_quota_rpc(address, token, "RetrieveUserQuotaSummary"), now)
+    except (OSError, ValueError):
+        groups = []
+    try:
+        snapshot = normalize_status(_status(address, token), now)
+    except (OSError, ValueError):
+        if not groups:
+            raise
+        snapshot = normalize_status({}, now)
+    if groups:
+        snapshot["groups"] = groups
+    snapshot["quotaSource"] = "summary" if groups else "legacy"
+    return snapshot
+
+
 def fetch_quota_snapshot_v2() -> dict[str, Any]:
     global _cached_endpoint, _discovery_at
     explicit = (os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip(), os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip())
@@ -208,7 +275,8 @@ def fetch_quota_snapshot_v2() -> dict[str, Any]:
         candidates.append(_cached_endpoint)
     for address, token in candidates:
         try:
-            result = normalize_status(_status(address, token))
+            # result = normalize_status(_status(address, token))  # old: 从单模型旧接口推导分组
+            result = _read_snapshot(address, token)
             _cached_endpoint = (address, token)
             return result
         except (OSError, ValueError):
@@ -219,7 +287,8 @@ def fetch_quota_snapshot_v2() -> dict[str, Any]:
             if (address, token) in candidates:
                 continue
             try:
-                result = normalize_status(_status(address, token))
+                # result = normalize_status(_status(address, token))  # old: 发现新端口后也只读单模型
+                result = _read_snapshot(address, token)
                 _cached_endpoint = (address, token)
                 return result
             except (OSError, ValueError):

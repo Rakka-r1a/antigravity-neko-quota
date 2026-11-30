@@ -56,10 +56,9 @@ h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font
 .help{font-size:10px;line-height:1.5;color:#90809d;padding:3px 9px}
 .preview-label{position:fixed;top:2px;left:0;width:100%;text-align:center;font-size:10px;color:#ad7b30;pointer-events:none;z-index:99}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-@media(prefers-reduced-motion:no-preference){[data-motion="true"] .pose{transition:transform .22s cubic-bezier(.34,1.56,.64,1)}[data-motion="true"] .pose.pressed{transform:scale(1.05,.88)}[data-motion="true"] .fill{transition:transform .3s ease}}
-@media(prefers-reduced-motion:reduce){.pose.pressed{transform:scale(1.01,.98)}}
-/* [FIX 2026.11.29] 拖动期间立即恢复原比例，禁用按压回弹过渡，避免移动中的角色继续伸缩。 */
-[data-motion] .pose.dragging{transform:none;transition:none}
+/* old: .pose.pressed 在拖动阈值前缩放，慢速起拖时会跳回原尺寸。 */
+/* [FIX 2026.12.01] 形变由已确认的点击动画负责，按住及拖动时无变换过渡。 */
+@media(prefers-reduced-motion:no-preference){[data-motion="true"] .fill{transition:transform .3s ease}}
 </style>
 </head>
 <body>

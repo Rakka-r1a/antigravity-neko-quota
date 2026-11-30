@@ -14,11 +14,10 @@ A Gemini catgirl quota companion for Antigravity. It appears near the host windo
 
 - Transparent mouthless chibi bust with half-lidded eyes, brighter silky hair, luminous skin and gleaming crystal accessories.
 - Follows the Antigravity window; drag, dock left/right, and remember position and facing.
-- Squash on press, bounce on release, with original soft pop sounds, mute and volume controls.
-- Starting a drag immediately restores normal proportions; moving or cancelling a drag does not open the quota bubble.
+- A completed click plays a squash and bounce and shows the quota. Holding and dragging keep the character at its normal size. Sound can be muted or adjusted.
 - Separate character and bubble scaling from 60% to 250%, preserving the upstream oval proportions. The complete canvas shrinks uniformly when the host is too small.
 - Release the character to show quota. Click the character again or click the bubble body to hide it directly. Quotes have a separate settings action. The bubble expires after about three seconds, even if settings or a held-pointer state remain active.
-- Compact grouping of models with identical quota and reset timestamps; full model pagination is available. Display grouping does not establish that models share a real quota pool.
+- Shows Antigravity's five-hour and weekly limits on separate pages for Gemini and Claude / GPT. Labels individual model values as legacy data when the host does not provide a quota summary.
 - Refreshes every 60 seconds by default, retrying failed connections every five seconds. Failed reads show a connection error or explicitly marked last-known data, never invented quota.
 - Right-click the character or use its settings button. Grouped settings close after the pointer stays outside the panel and trigger for about 450 ms; returning cancels dismissal. Slider drags remain active until release. Keyboard interaction is protected.
 - Also exposes an MCP Apps view for supported Antigravity chat/sidebar surfaces.

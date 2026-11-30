@@ -24,7 +24,24 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
   // const updatePosition=()=>{if(hostRect&&win&&!win.isDestroyed()){const b=geometry.fromAnchor(anchor,size,hostRect),current=win.getBounds();if(Object.keys(b).some(k=>Math.abs(current[k]-b[k])>1))win.setBounds(b,false);win.webContents.send('neko:facing',anchor.hAnchor==='left'?'right':'left');}}; // old: V1.2
   // const updatePosition=()=>{if(win&&!win.isDestroyed()){const side=Math.min(requestedSide,hostRect?.width||requestedSide,hostRect?.height||requestedSide);size={width:Math.round(side),height:Math.round(side)};const current=win.getBounds(),b=hostRect?(settingsOpen?geometry.clampBounds({...current,...size},hostRect):geometry.fromAnchor(anchor,size,hostRect)):{...current,...size};if(Object.keys(b).some(k=>Math.abs(current[k]-b[k])>1))win.setBounds(b,false);win.webContents.send('neko:facing',anchor.hAnchor==='left'?'right':'left');}}; // old: 初版固定画布
   // const updatePosition=()=>{if(win&&!win.isDestroyed()){const side=Math.min(requestedSide,hostRect?.width||requestedSide,hostRect?.height||requestedSide);size={width:Math.round(side),height:Math.round(side)};const current=win.getBounds(),b=hostRect?geometry.fromAnchor(anchor,size,hostRect):{...current,...size};if(Object.keys(b).some(k=>Math.abs(current[k]-b[k])>1))win.setBounds(b,false);win.webContents.send('neko:facing',facingSide==='left'?'right':'left');}}; // [FIX 2026.11.28] 保持与源项目一致的独立朝向。 // old: 设置期间也按人物锚点重定位
-  const updatePosition=()=>{if(win&&!win.isDestroyed()){const side=Math.min(requestedSide,hostRect?.width||requestedSide,hostRect?.height||requestedSide);size={width:Math.round(side),height:Math.round(side)};const current=win.getBounds(),b=hostRect?(settingsOpen?geometry.clampBounds({...current,...size},hostRect):geometry.fromAnchor(anchor,size,hostRect)):{...current,...size};if(Object.keys(b).some(k=>Math.abs(current[k]-b[k])>1))win.setBounds(b,false);win.webContents.send('neko:facing',facingSide==='left'?'right':'left');}}; // [FIX 2026.11.29] 保持与源项目一致的独立朝向。
+  // const updatePosition=()=>{if(win&&!win.isDestroyed()){const side=Math.min(requestedSide,hostRect?.width||requestedSide,hostRect?.height||requestedSide);size={width:Math.round(side),height:Math.round(side)};const current=win.getBounds(),b=hostRect?(settingsOpen?geometry.clampBounds({...current,...size},hostRect):geometry.fromAnchor(anchor,size,hostRect)):{...current,...size};if(Object.keys(b).some(k=>Math.abs(current[k]-b[k])>1))win.setBounds(b,false);win.webContents.send('neko:facing',facingSide==='left'?'right':'left');}}; // old: 页面按原生窗口舍入后的尺寸推导画布缩放
+  let lastCanvasSide;
+  // [FIX 2026.12.01] 明确传递布局边长，消除高 DPI 下窗口移动造成的逻辑像素舍入变化。
+  function updatePosition(){
+    if(!win||win.isDestroyed())return;
+    const side=Math.round(Math.min(requestedSide,hostRect?.width||requestedSide,hostRect?.height||requestedSide));
+    size={width:side,height:side};
+    const current=win.getBounds();
+    const bounds=hostRect
+      ? (settingsOpen?geometry.clampBounds({...current,...size},hostRect):geometry.fromAnchor(anchor,size,hostRect))
+      : {...current,...size};
+    if(Object.keys(bounds).some(key=>Math.abs(current[key]-bounds[key])>1))win.setBounds(bounds,false);
+    if(lastCanvasSide!==side){
+      lastCanvasSide=side;
+      win.webContents.send('neko:canvas-side',side);
+    }
+    win.webContents.send('neko:facing',facingSide==='left'?'right':'left');
+  }
   // const persist=()=>request('save',{anchor}).catch(()=>{}); // old: V1.2
   const persist=()=>request('save',{anchor,side:facingSide}).catch(()=>{}); // [FIX 2026.11.28] 位置和朝向共同恢复。
   function finishMove(){if(!win||!hostRect)return;anchor=geometry.toAnchor(win.getBounds(),hostRect);dragging=false;updatePosition();void persist();}
@@ -62,7 +79,24 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     const trusted=event=>event.sender===win.webContents;
     for(const [channel,method] of [['neko:quota','quota'],['neko:state','state'],['neko:save','save'],['neko:update-check','update-check'],['neko:update-install','update-install']])ipcMain.handle(channel,(event,params)=>{if(!trusted(event))throw Error('无效挂件来源');return request(method,params);});
     // ipcMain.on('neko:move',(event,dx,dy)=>{if(!trusted(event)||!hostRect||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>3000||Math.abs(dy)>3000)return;dragging=true;const b=win.getBounds();win.setBounds(geometry.clampBounds({...b,x:b.x+dx,y:b.y+dy},hostRect),false);}); // old: V1.2
-    ipcMain.on('neko:move',(event,dx,dy)=>{if(!trusted(event)||!hostRect||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>3000||Math.abs(dy)>3000)return;dragging=true;const b=win.getBounds(),cursor=screen.getCursorScreenPoint(),nextSide=cursor.x<hostRect.x+hostRect.width/2?'left':'right';let shift=0;if(nextSide!==facingSide){shift=(facingSide==='right'?1:-1)*girlLeft*(b.width/378);facingSide=nextSide;win.webContents.send('neko:facing',nextSide==='left'?'right':'left');}win.setBounds(geometry.clampBounds({...b,x:b.x+dx+shift,y:b.y+dy},hostRect),false);}); // [FIX 2026.11.28] 对应源码 pressMove 镜像补偿，不在松手时突然换边。
+    // ipcMain.on('neko:move',(event,dx,dy)=>{if(!trusted(event)||!hostRect||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>3000||Math.abs(dy)>3000)return;dragging=true;const b=win.getBounds(),cursor=screen.getCursorScreenPoint(),nextSide=cursor.x<hostRect.x+hostRect.width/2?'left':'right';let shift=0;if(nextSide!==facingSide){shift=(facingSide==='right'?1:-1)*girlLeft*(b.width/378);facingSide=nextSide;win.webContents.send('neko:facing',nextSide==='left'?'right':'left');}win.setBounds(geometry.clampBounds({...b,x:b.x+dx+shift,y:b.y+dy},hostRect),false);}); // old: 移动时反复写入窗口尺寸
+    // [FIX 2026.12.01] 每次移动都沿用计算好的画布尺寸，避免高 DPI 下重复使用舍入结果而逐步变大。
+    ipcMain.on('neko:move',(event,dx,dy)=>{
+      if(!trusted(event)||!hostRect||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>3000||Math.abs(dy)>3000)return;
+      dragging=true;
+      const bounds=win.getBounds();
+      const cursor=screen.getCursorScreenPoint();
+      const nextSide=cursor.x<hostRect.x+hostRect.width/2?'left':'right';
+      let shift=0;
+      if(nextSide!==facingSide){
+        shift=(facingSide==='right'?1:-1)*girlLeft*(size.width/378);
+        facingSide=nextSide;
+        win.webContents.send('neko:facing',nextSide==='left'?'right':'left');
+      }
+      // win.setPosition(x,y,false); // old: 平台内部重新读取并舍入当前宽高
+      const position=geometry.clampBounds({...size,x:bounds.x+dx+shift,y:bounds.y+dy},hostRect);
+      if(position.x!==bounds.x||position.y!==bounds.y)win.setBounds(position,false);
+    });
     ipcMain.on('neko:finish-move',event=>{if(trusted(event))finishMove();});
     ipcMain.on('neko:hold',(event,held)=>{if(!trusted(event)||typeof held!=='boolean')return;dragging=held;if(!held)updatePosition();}); // [FIX 2026.11.28] 按下至松开期间不由跟随计时器覆盖拖动。
     // ipcMain.on('neko:dock',(event,side)=>{if(!trusted(event)||!['left','right'].includes(side))return;anchor={...geometry.defaultAnchor(),hAnchor:side};updatePosition();void persist();}); // old: V1.2

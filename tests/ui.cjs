@@ -28,7 +28,7 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
  await page.setViewport({width:378,height:378,deviceScaleFactor:1.6});
  await page.evaluateOnNewDocument(fixture=>{
   window.__fixture=fixture;window.__moves=[];window.__finished=0;window.__played=[];window.__saved=[];window.__held=[];window.__settings=[];window.__updateCalls=0;window.__quotaCalls=0;
-  const Original=window.AudioContext;window.AudioContext=class extends Original{createBufferSource(){const node=super.createBufferSource(),start=node.start.bind(node);node.start=(when=0)=>{window.__played.push({duration:node.buffer.duration,when});return start(when);};return node;}};
+  const Original=window.AudioContext;window.AudioContext=class extends Original{createBufferSource(){const node=super.createBufferSource(),start=node.start.bind(node);node.start=(when=0)=>{window.__played.push({duration:node.buffer.duration,when,clock:this.currentTime});return start(when);};return node;}};
   window.nekoDesktop={checkUpdate:async()=>{window.__updateCalls++;return {ok:true,currentVersion:'1.4.3',latestVersion:'1.4.3',available:false,canInstall:false,message:'已是最新版本；源码目录请使用 Git 更新'};},installUpdate:async()=>{throw Error('不应安装不存在的更新');},restart:()=>{window.__restarted=true;},onPointer:fn=>window.__menuPointer=fn,quota:async()=>{window.__quotaCalls++;return window.__fixture;},state:async()=>{try{return JSON.parse(localStorage.getItem('verified-native-state')||'{}');}catch{return {};}},save:async settings=>{window.__saved.push(JSON.parse(JSON.stringify(settings)));localStorage.setItem('verified-native-state',JSON.stringify(settings));},moveBy:(x,y)=>window.__moves.push([x,y]),finishMove:()=>window.__finished++,dock:side=>window.__dock=side,resize:size=>{window.nativeResize(size).catch(()=>{});},settingsOpen:value=>window.__settings.push(value),hold:value=>window.__held.push(value),passthrough:value=>window.__pass=value,onShown:fn=>window.__shown=fn,onFacing:fn=>window.__face=fn};
  },fixture);
  try{
@@ -43,15 +43,23 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
   const idleSize=await artSize();
   await page.mouse.move(cx,cy);await page.mouse.down();await wait(270);
   assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');
-  assert.deepEqual(await artSize(),idleSize);ok('holding the character never changes its dimensions');
+  const heldSize=await artSize();
+  assert.ok(Math.abs(heldSize[0]/idleSize[0]-1.05)<.001&&Math.abs(heldSize[1]/idleSize[1]-.88)<.001);
+  ok('press reaches the upstream squash while still held');
   await page.waitForFunction(()=>window.__played.length===1);assert.ok(Math.abs((await page.evaluate(()=>window.__played[0].duration))-.095)<.001);ok('original soft press WAV plays on pointerdown');
   if(process.env.TEST_ARTIFACTS){fs.mkdirSync(process.env.TEST_ARTIFACTS,{recursive:true});await page.screenshot({path:path.join(process.env.TEST_ARTIFACTS,'pressed-demo.png'),fullPage:true});}
   await page.mouse.up();
   await page.waitForFunction(()=>document.querySelector('#pose').getAnimations().length===1);
+  const rebound=await page.$eval('#pose',e=>e.getAnimations()[0].effect.getKeyframes());
+  assert.match(rebound[0].transform,/1\.05.*0\.88/);
+  assert.equal(rebound.at(-1).transform,'none');
   await wait(570);
   assert.deepEqual(await artSize(),idleSize);ok('confirmed click plays the bounce and returns to normal size');
   assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'quota');assert.equal(await page.$$eval('.quota-item',e=>e.length),2);ok('quota appears after release with two source-sized rows');
-  await page.waitForFunction(()=>window.__played.length===2);assert.ok(Math.abs((await page.evaluate(()=>window.__played[1].duration))-.145)<.001);ok('original soft release WAV plays after release');
+  await page.waitForFunction(()=>window.__played.length===2);
+  const releaseClip=await page.evaluate(()=>window.__played[1]);
+  assert.ok(Math.abs(releaseClip.duration-.145)<.001&&Math.abs(releaseClip.when-releaseClip.clock)<.01);
+  ok('release sound is scheduled immediately after a long hold');
   assert.equal(await page.$eval('#quote',e=>e.hidden),true);ok('background low quota does not create face-covering speech');
   const labels=()=>page.$$eval('.quota-label',e=>e.map(x=>x.textContent));
   const percentages=()=>page.$$eval('.quota-percent',e=>e.map(x=>x.textContent));
@@ -69,27 +77,41 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
   // [FIX 2026.11.29] 回归用户实际操作：已展开时再点角色必须收起，不能重新续期。
   await page.click('#character');await wait(600);
   assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');ok('second character click dismisses the visible bubble');
-  const shortBubbleStarted=Date.now();await page.click('#character');await wait(570);
+  const shortBubbleStarted=Date.now();
+  const fastAudioOffset=await page.evaluate(()=>window.__played.length);
+  await page.click('#character');
+  await page.waitForFunction(offset=>window.__played.length===offset+2,{},fastAudioOffset);
+  const [fastPress,fastRelease]=await page.evaluate(offset=>window.__played.slice(offset),fastAudioOffset);
+  assert.ok(fastRelease.when>=fastPress.when+fastPress.duration+.059);
+  ok('quick click plays both sounds in order without overlap');
+  await wait(570);
   await page.waitForFunction(()=>document.querySelector('#viewport').dataset.scene==='hidden',{timeout:4500});
   const shortBubbleDuration=Date.now()-shortBubbleStarted;assert.ok(shortBubbleDuration>=3000&&shortBubbleDuration<4500);ok('bubble stays three seconds then finishes hiding within 4.5 seconds including animation');
-  // [FIX 2026.12.01] 逐像素移动，每步等动画时间，验收阈值前后角色宽高一致。
+  // [FIX 2026.12.02] 慢拖跨越阈值时不回弹，直到松手才恢复并播放第二声。
+  const dragAudioOffset=await page.evaluate(()=>window.__played.length);
   await page.mouse.move(cx,cy);await page.mouse.down();await wait(270);
-  assert.deepEqual(await artSize(),idleSize);
+  assert.deepEqual(await artSize(),heldSize);
   for(let i=1;i<=8;i++){
    await page.mouse.move(cx+i,cy);await wait(250);
-   assert.deepEqual(await artSize(),idleSize,`slow drag at step ${i}`);
+   assert.deepEqual(await artSize(),heldSize,`slow drag at step ${i}`);
    assert.equal(await page.$eval('#character',e=>e.classList.contains('dragging')),i>=3);
   }
   assert.deepEqual(await page.evaluate(()=>window.__moves.reduce(([x,y],[dx,dy])=>[x+dx,y+dy],[0,0])),[8,0]);
-  ok('slow one-pixel drag preserves both dimensions before and after the threshold');
-  await page.mouse.up();await wait(100);
+  assert.equal(await page.evaluate(()=>window.__played.length),dragAudioOffset+1);
+  ok('slow one-pixel drag stays squashed on both sides of the threshold');
+  // [FIX 2026.12.02] 原生窗口镜像或移动时，Chromium 有时把松手事件派给画布。
+  await page.$eval('#facing',e=>e.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1,button:0,buttons:0})));
+  await page.mouse.up();
+  await page.waitForFunction(offset=>window.__played.length===offset+2,{},dragAudioOffset);
+  await wait(270);
   assert.deepEqual(await artSize(),idleSize);
-  assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');assert.ok(await page.evaluate(()=>window.__moves.length>0&&window.__finished===1));assert.equal(await page.evaluate(()=>window.__held.at(-1)),false);ok('drag releases capture without opening quota');
+  assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');assert.ok(await page.evaluate(()=>window.__moves.length>0&&window.__finished===1));assert.equal(await page.evaluate(()=>window.__held.at(-1)),false);ok('pointer release on the canvas ends the drag once without opening quota');
   // [FIX 2026.11.29] 系统取消及丢失捕获必须清除按压和拖动，且不得误触额度气泡。
   for(const type of ['pointercancel','lostpointercapture']){
    await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+20,cy-15);
    await page.$eval('#character',(e,type)=>e.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:1})),type);
-   assert.equal(await page.$eval('#pose',e=>e.classList.contains('pressed')||e.classList.contains('dragging')),false);
+   await wait(240);
+   assert.deepEqual(await artSize(),idleSize);
    assert.equal(await page.$eval('#character',e=>e.classList.contains('dragging')),false);
    assert.equal(await page.evaluate(()=>window.__held.at(-1)),false);
    await page.mouse.up();assert.equal(await page.$eval('#viewport',e=>e.dataset.scene),'hidden');ok(type+' clears drag without activating quota');

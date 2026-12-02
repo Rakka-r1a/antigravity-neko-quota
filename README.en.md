@@ -14,7 +14,7 @@ A Gemini catgirl quota companion for Antigravity. It appears near the host windo
 
 - Transparent mouthless chibi bust with half-lidded eyes, brighter silky hair, luminous skin and gleaming crystal accessories.
 - Follows the Antigravity window; drag, dock left/right, and remember position and facing.
-- A completed click plays a squash and bounce and shows the quota. Holding and dragging keep the character at its normal size. Sound can be muted or adjusted.
+- Press to squash and play the first sound. The character stays squashed while dragging, then rebounds with the second sound on release. Releasing a click shows the quota. Sound can be muted or adjusted.
 - Separate character and bubble scaling from 60% to 250%, preserving the upstream oval proportions. The complete canvas shrinks uniformly when the host is too small.
 - Release the character to show quota. Click the character again or click the bubble body to hide it directly. Quotes have a separate settings action. The bubble expires after about three seconds, even if settings or a held-pointer state remain active.
 - Shows Antigravity's five-hour and weekly limits on separate pages for Gemini and Claude / GPT. Labels individual model values as legacy data when the host does not provide a quota summary.

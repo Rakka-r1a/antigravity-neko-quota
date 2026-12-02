@@ -156,18 +156,40 @@ function hideScene(){
 function clickCharacter(){if(mode==='hidden'||closing)openScene('quota');else hideScene();}
 function nextScene(){hideScene();}
 
-// [FIX 2026.11.29] 使用原创轻柔啵声；按下和回弹独立播放，回弹等待按下结束后 60ms。
-let audio:AudioContext|undefined,buffers:Promise<{press:AudioBuffer;release:AudioBuffer}>|undefined,audioEpoch=0,pressStarted=0;
+// [FIX 2026.12.02] 按下触发第一声；松开触发第二声，快点时按龙娘时序等第一声播完再留 60ms。
+type ClickClips={press:AudioBuffer;release:AudioBuffer};
+// let audio:AudioContext|undefined,buffers:Promise<{press:AudioBuffer;release:AudioBuffer}>|undefined,audioEpoch=0,pressStarted=0; // old: 两次独立等待异步音频状态
+let audio:AudioContext|undefined,buffers:Promise<ClickClips>|undefined,audioEpoch=0;
+let pressAudio:Promise<{clips:ClickClips;endsAt:number}|undefined>|undefined;
 const nodes:AudioBufferSourceNode[]=[];
-function stopSound(){audioEpoch++;for(const node of nodes)try{node.stop();}catch{}nodes.length=0;}
+function stopSound(){audioEpoch++;pressAudio=undefined;for(const node of nodes)try{node.stop();}catch{}nodes.length=0;}
 async function prepareAudio(){
   audio??=new AudioContext();await audio.resume();
   buffers??=Promise.all(['press','release'].map(async name=>{const base64=($(name+'-clip') as HTMLAudioElement).getAttribute('src')!.split(',')[1];const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));return audio!.decodeAudioData(bytes.buffer);})).then(([press,release])=>({press,release}));
   return buffers;
 }
 function startClip(buffer:AudioBuffer,when:number){if(!audio||!settings.sound)return;const source=audio.createBufferSource(),gain=audio.createGain();gain.gain.value=settings.volume;source.buffer=buffer;source.connect(gain);gain.connect(audio.destination);source.start(when);nodes.push(source);source.onended=()=>{const index=nodes.indexOf(source);if(index>=0)nodes.splice(index,1);};}
-function pressSound(){stopSound();if(!settings.sound||settings.volume<=0)return;const epoch=audioEpoch;void prepareAudio().then(clips=>{if(epoch!==audioEpoch)return;pressStarted=audio!.currentTime;startClip(clips.press,pressStarted);}).catch(()=>{});}
-function releaseSound(){if(!settings.sound||settings.volume<=0)return;const epoch=audioEpoch;void prepareAudio().then(clips=>{if(epoch===audioEpoch)startClip(clips.release,Math.max(audio!.currentTime,pressStarted+clips.press.duration+.06));}).catch(()=>{});}
+// function releaseSound(){if(!settings.sound||settings.volume<=0)return;const epoch=audioEpoch;void prepareAudio().then(clips=>{if(epoch===audioEpoch)startClip(clips.release,Math.max(audio!.currentTime,pressStarted+clips.press.duration+.06));}).catch(()=>{});} // old: 松开时独立等待音频初始化
+function pressSound(){
+  stopSound();
+  if(!settings.sound||settings.volume<=0)return;
+  const epoch=audioEpoch;
+  pressAudio=prepareAudio().then(clips=>{
+    if(epoch!==audioEpoch)return;
+    const startedAt=audio!.currentTime;
+    startClip(clips.press,startedAt);
+    return {clips,endsAt:startedAt+clips.press.duration};
+  }).catch(()=>undefined);
+}
+function releaseSound(){
+  const first=pressAudio,epoch=audioEpoch;
+  pressAudio=undefined;
+  void first?.then(result=>{
+    if(result&&epoch===audioEpoch&&settings.sound&&settings.volume>0){
+      startClip(result.clips.release,Math.max(audio!.currentTime,result.endsAt+.06));
+    }
+  });
+}
 // function positionMenu(){ // old: 缩放时反复跟随按钮，导致设置面板跳动
 function oldPositionMenu(){const r=$('menu-button').getBoundingClientRect(),menu=$('menu');menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.right-menu.offsetWidth))+'px';menu.style.top=Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,r.top))+'px';}
 // [FIX 2026.11.29] 设置使用非模态面板；缩放期间保持屏幕锚点，不随鼠标离开或焦点变化收起。
@@ -252,51 +274,73 @@ document.addEventListener('click',event=>{if(menuOpen&&!settingsGesture&&!$('men
 document.addEventListener('keydown',event=>{if(event.key==='Escape')toggleMenu(false);});
 $('character').addEventListener('contextmenu',event=>{event.preventDefault();toggleMenu(true);});
 let pointer:number|undefined,x=0,y=0,lastX=0,lastY=0,moved=false;
-let tapAnimation:Animation|undefined;
-function playTap(){
-  tapAnimation?.cancel();
+const pressedTransform=`scale(${SOURCE.pressX},${SOURCE.pressY})`;
+const reboundEase='cubic-bezier(.34,1.56,.64,1)';
+let pressAnimation:Animation|undefined;
+// [FIX 2026.12.02] 同源动画从当前画面接续；按住期间保留目标比例，越过拖动阈值不切换形变。
+function animatePress(down:boolean){
+  const pose=$('pose');
+  const from=getComputedStyle(pose).transform;
+  pressAnimation?.cancel();
+  const to=down&&motion()?pressedTransform:'none';
+  pose.style.transform=to;
+  if(!motion()||from===to)return;
+  pressAnimation=pose.animate([{transform:from},{transform:to}],{
+    duration:SOURCE.pressMs,
+    // 按下走单调曲线，回弹用龙娘曲线，拖动时不会出现按住状态的二次反弹。
+    easing:down?'cubic-bezier(.22,.61,.36,1)':reboundEase,
+  });
+}
+// [FIX 2026.12.02] 仅辅助点击使用完整动画，实体指针的两段动画由按下和松开分别驱动。
+function playKeyboardTap(){
+  const pose=$('pose');
+  const from=getComputedStyle(pose).transform;
+  pressAnimation?.cancel();
+  pose.style.transform='none';
   if(!motion())return;
-  tapAnimation=$('pose').animate([
-    {transform:'none',offset:0},
-    {transform:`scale(${SOURCE.pressX},${SOURCE.pressY})`,offset:.3},
+  pressAnimation=pose.animate([
+    {transform:from,offset:0,easing:'ease-out'},
+    {transform:pressedTransform,offset:.3,easing:reboundEase},
     {transform:'none',offset:1},
-  ],{duration:SOURCE.pressMs,easing:'ease-in-out'});
+  ],{duration:SOURCE.pressMs});
 }
 // $('character').addEventListener('pointerdown',event=>{if(event.button!==0)return;pointer=event.pointerId;held=true;moved=false;suppressClick=false;x=lastX=event.screenX;y=lastY=event.screenY;native?.hold?.(true);native?.passthrough(false);$('character').setPointerCapture(pointer);$('pose').classList.add('pressed');pressSound();}); // old: 慢拖在阈值两侧切换尺寸
-// [FIX 2026.12.01] 按住时点击与拖动尚未分开，保持原比例；只有确认点击才播放形变。
+// [FIX 2026.12.02] 与龙娘一样，按下即反馈，拖动只移动窗口，松开才恢复。
 $('character').addEventListener('pointerdown',event=>{
   if(event.button!==0||pointer!==undefined)return;
-  tapAnimation?.cancel();
   pointer=event.pointerId;held=true;moved=false;suppressClick=false;
   x=lastX=event.screenX;y=lastY=event.screenY;
   $('character').setPointerCapture(pointer);
   native?.hold?.(true);native?.passthrough(false);
+  animatePress(true);
   pressSound();
 });
 // $('character').addEventListener('pointermove',event=>{if(pointer!==event.pointerId)return;const dx=event.screenX-x,dy=event.screenY-y;if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;moved=true;$('character').classList.add('dragging');native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;}); // old: 拖动期间仍保持按压形变
-// [FIX 2026.11.29] 超过移动阈值即切换到拖动状态，立即恢复正常比例，点击仍保留按压回弹。
-$('character').addEventListener('pointermove',event=>{
+// [FIX 2026.12.02] 原生窗口移动或镜像后，指针可能落到画布其他元素，仍由同一手势接收。
+document.addEventListener('pointermove',event=>{
   if(pointer!==event.pointerId)return;
   const dx=event.screenX-x,dy=event.screenY-y;
   if(!moved&&dx*dx+dy*dy<SOURCE.dragThreshold**2)return;
   if(!moved){moved=true;$('character').classList.add('dragging');}
   native?.moveBy(event.screenX-lastX,event.screenY-lastY);lastX=event.screenX;lastY=event.screenY;
-});
+},true);
 function release(cancelled=false){
   // if(pointer===undefined)return;pointer=undefined;held=false;$('pose').classList.remove('pressed');$('character').classList.remove('dragging'); // old: 仅清除角色拖动状态
   // [FIX 2026.11.29] 松开、取消及丢失指针捕获共用清理路径，避免下一次点击残留拖动样式。
   if(pointer===undefined)return;pointer=undefined;held=false;$('character').classList.remove('dragging');
-  if(cancelled||moved)stopSound();else releaseSound();
+  animatePress(false);
+  if(cancelled)stopSound();else releaseSound();
   if(moved){native?.finishMove();$('move-status').textContent='位置已记住';}
-  else if(!cancelled){playTap();clickCharacter();}
+  else if(!cancelled)clickCharacter();
   native?.hold?.(false);suppressClick=true;setTimeout(()=>{suppressClick=false;},0);
 }
+// old: 只监听角色自身，原生移动后松手落到画布上会卡在压扁状态。
 for(const type of ['pointerup','pointercancel','lostpointercapture'] as const){
-  $('character').addEventListener(type,event=>{if(event.pointerId===pointer)release(type!=='pointerup');});
+  document.addEventListener(type,event=>{if(event.pointerId===pointer)release(type!=='pointerup');},true);
 }
 // $('character').addEventListener('click',()=>{if(suppressClick)return;pressSound();releaseSound();clickCharacter();}); // old: 定时清除标记可能放过延迟到达的鼠标 click
 // [FIX 2026.11.29] 鼠标在 pointerup 已完成一次切换；click 仅处理键盘或辅助功能的零次点击，避免延迟事件再次打开。
-$('character').addEventListener('click',event=>{if(event.detail!==0||suppressClick||held)return;pressSound();releaseSound();playTap();clickCharacter();});
+$('character').addEventListener('click',event=>{if(event.detail!==0||suppressClick||held)return;pressSound();releaseSound();playKeyboardTap();clickCharacter();});
 $('character').addEventListener('keydown',event=>{const moves:Record<string,[number,number]>={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,-15],ArrowDown:[0,15]};if(moves[event.key]){event.preventDefault();native?.moveBy(...moves[event.key]);native?.finishMove();$('move-status').textContent='已用方向键移动挂件';}});
 function characterPixel(clientX:number,clientY:number){
   const image=$('character-art') as HTMLImageElement;if(!image.complete||!image.naturalWidth)return false;

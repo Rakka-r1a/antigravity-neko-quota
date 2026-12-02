@@ -57,7 +57,7 @@ h1{grid-column:2;margin:0;text-align:center;font-size:12px;line-height:16px;font
 .preview-label{position:fixed;top:2px;left:0;width:100%;text-align:center;font-size:10px;color:#ad7b30;pointer-events:none;z-index:99}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 /* old: .pose.pressed 在拖动阈值前缩放，慢速起拖时会跳回原尺寸。 */
-/* [FIX 2026.12.01] 形变由已确认的点击动画负责，按住及拖动时无变换过渡。 */
+/* [FIX 2026.12.02] 双段形变由按下和松开事件驱动，启动拖动时不会切换比例。 */
 @media(prefers-reduced-motion:no-preference){[data-motion="true"] .fill{transition:transform .3s ease}}
 </style>
 </head>

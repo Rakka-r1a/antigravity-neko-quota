@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "neko_quota": {
-      "command": "python",
-      "args": ["${PLUGIN_ROOT}/server.py"]
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/desktop/main.cjs", "--mcp"]
     }
   }
 }

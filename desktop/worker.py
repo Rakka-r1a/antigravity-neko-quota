@@ -60,6 +60,8 @@ def save_state(patch):
 
 
 def window_snapshot():
+    if sys.platform == "darwin":
+        return _mac_window_snapshot()
     if os.name != "nt":
         return {"running":False,"visible":False}
     user = ctypes.WinDLL("user32",use_last_error=True)
@@ -115,6 +117,58 @@ def window_snapshot():
     return {"running":True,"visible":not target["minimized"],"active":is_host(foreground_pid.value),"foregroundHwnd":str(foreground),**target}
 
 
+def _mac_select_window(windows, host_pids, foreground_pid):
+    snapshot = {"running": bool(host_pids), "visible": False, "active": foreground_pid in host_pids,
+                "foregroundPid": foreground_pid}
+    # Core Graphics 按从前到后的顺序返回在当前空间的窗口。优先活动的 Antigravity 实例。
+    candidates = []
+    for window in windows:
+        pid = window.get("kCGWindowOwnerPID")
+        if pid not in host_pids or window.get("kCGWindowLayer") != 0:
+            continue
+        bounds = window.get("kCGWindowBounds") or {}
+        try:
+            x, y, width, height = (round(bounds[key]) for key in ("X", "Y", "Width", "Height"))
+        except (TypeError, ValueError, KeyError, OverflowError):
+            continue
+        if width >= 300 and height >= 200:
+            candidates.append((pid, {"x": x, "y": y, "width": width, "height": height}))
+    if candidates:
+        pid, rect = next((item for item in candidates if item[0] == foreground_pid), candidates[0])
+        snapshot.update(visible=True, pid=pid, rect=rect)
+    return snapshot
+
+
+def _mac_window_snapshot():
+    # [FIX 2026.12.04] macOS 只读取窗口位置、层级和进程，不取窗口名称或截图。
+    try:
+        import objc
+        from AppKit import NSWorkspace
+        from Foundation import NSDate, NSDefaultRunLoopMode, NSRunLoop
+        import Quartz
+    except ImportError:
+        return {"running": False, "visible": False}
+
+    with objc.autorelease_pool():
+        NSRunLoop.currentRunLoop().runMode_beforeDate_(
+            NSDefaultRunLoopMode, NSDate.dateWithTimeIntervalSinceNow_(0.001))
+        workspace = NSWorkspace.sharedWorkspace()
+        host_pids = set()
+        for app in workspace.runningApplications():
+            bundle = app.bundleURL()
+            bundle_name = str(bundle.lastPathComponent()).casefold() if bundle else ""
+            bundle_id = str(app.bundleIdentifier()).casefold()
+            if (bundle_name in ("antigravity.app", "antigravity ide.app")
+                    or bundle_id in ("com.google.antigravity", "com.google.antigravity-ide")):
+                host_pids.add(app.processIdentifier())
+        foreground = workspace.frontmostApplication()
+        foreground_pid = foreground.processIdentifier() if foreground else None
+        windows = (Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+            Quartz.kCGNullWindowID) or ()) if host_pids else ()
+        return _mac_select_window(windows, host_pids, foreground_pid)
+
+
 def dispatch(message):
     try:
         method=message.get("method")
@@ -161,4 +215,10 @@ if __name__=="__main__":
         for line in sys.stdin.buffer:
             try:message=json.loads(line)
             except ValueError:continue
-            if isinstance(message,dict):pool.submit(dispatch,message)
+            if not isinstance(message,dict):
+                continue
+            # AppKit 的应用列表在主线程的 run loop 上更新；额度请求仍在后台执行。
+            if sys.platform == "darwin" and message.get("method") == "window":
+                dispatch(message)
+            else:
+                pool.submit(dispatch,message)

@@ -8,10 +8,11 @@ import math
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 _cached_endpoint: tuple[str, str] | None = None
@@ -62,7 +63,11 @@ def _status(address: str, csrf: str) -> dict[str, Any]:
 
 def _process_is_antigravity_ls(pid: int) -> bool:
     # [FIX 2026.11.28] 校验发现文件仍属于正在运行的语言服务，避免读取重启后的陈旧端口。
-    if os.name != "nt" or not isinstance(pid, int) or pid <= 0:
+    if type(pid) is not int or not 0 < pid <= 0x7fffffff:
+        return False
+    if sys.platform == "darwin":
+        return _mac_process_is_antigravity_ls(pid)
+    if os.name != "nt":
         return False
     import ctypes
     from ctypes import wintypes
@@ -83,6 +88,31 @@ def _process_is_antigravity_ls(pid: int) -> bool:
         return "antigravity" in image and Path(image).name.startswith("language_server")
     finally:
         kernel.CloseHandle(handle)
+
+
+def _mac_antigravity_server_path(image: str) -> bool:
+    executable = PurePosixPath(image)
+    # 把绝对路径的组件分别校验，避免仅凭进程名或命令行参数接受其他应用。
+    parents = {part.casefold() for part in executable.parts[:-1]}
+    known_install = bool(parents & {"antigravity.app", "antigravity ide.app", ".antigravity", "antigravity"})
+    return executable.is_absolute() and known_install and executable.name.casefold() in {
+        "language_server", "language_server_macos", "language_server_macos_arm",
+        "language_server_macos_arm64", "language_server_macos_x64", "language-server", "agy",
+    }
+
+
+def _mac_process_is_antigravity_ls(pid: int) -> bool:
+    # [FIX 2026.12.04] 只读取 daemon 文件指定进程的可执行路径，不扫描其他进程的参数或凭据。
+    import ctypes
+    try:
+        proc_pidpath = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath
+        proc_pidpath.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
+        proc_pidpath.restype = ctypes.c_int
+        buffer = ctypes.create_string_buffer(4096)
+        return (proc_pidpath(pid, buffer, len(buffer)) > 0
+                and _mac_antigravity_server_path(os.fsdecode(buffer.value)))
+    except (OSError, AttributeError):
+        return False
 
 
 def _discover_from_daemon() -> list[tuple[str, str]]:

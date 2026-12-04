@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from quota_backend import normalize_status, _local_address, _read_snapshot
+from quota_backend import normalize_status, _local_address, _read_snapshot, _mac_antigravity_server_path
 from desktop import worker
 
 RESET='2030-01-01T00:00:00Z'
@@ -38,6 +39,29 @@ def summary_fixture():
     ]}}
 
 class BackendTests(unittest.TestCase):
+    def test_mac_daemon_accepts_antigravity_images_only(self):
+        for image in [
+            "/Applications/Antigravity.app/Contents/Resources/bin/agy",
+            "/Applications/Antigravity IDE.app/Contents/Resources/app/language_server_macos_arm",
+        ]:
+            self.assertTrue(_mac_antigravity_server_path(image))
+        for image in ["/Applications/Other.app/Contents/MacOS/agy",
+                      "/Applications/Antigravity.app/Contents/MacOS/Other",
+                      "Antigravity.app/Contents/MacOS/language_server_macos"]:
+            self.assertFalse(_mac_antigravity_server_path(image))
+
+    def test_mac_window_tracking_prefers_foreground_host_and_ignores_other_layers(self):
+        def window(pid, layer, x, width):
+            return {"kCGWindowOwnerPID": pid, "kCGWindowLayer": layer,
+                    "kCGWindowBounds": {"X": x, "Y": 0, "Width": width, "Height": 700}}
+        windows = [window(3, 0, 0, 800), window(2, 2, -10, 800), window(2, 0, -20, 100),
+                   window(1, 0, 0, 900), window(2, 0, -1200, 800)]
+        snapshot = worker._mac_select_window(windows, {1, 2}, 2)
+        self.assertEqual(snapshot["rect"], {"x": -1200, "y": 0, "width": 800, "height": 700})
+        self.assertTrue(snapshot["active"])
+        self.assertFalse(worker._mac_select_window(windows, {1, 2}, 3)["active"])
+        self.assertFalse(worker._mac_select_window([], {1, 2}, 2)["visible"])
+
     def test_legacy_model_quota_is_explicit_and_does_not_invent_windows(self):
         with patch('quota_backend._quota_rpc',side_effect=[OSError(),fixture()]):
             result=_read_snapshot('127.0.0.1:1','fixture')
@@ -93,7 +117,7 @@ class BackendTests(unittest.TestCase):
         thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
         try:
             with tempfile.TemporaryDirectory() as data:
-                env=os.environ.copy();env.update(NEKO_DISABLE_DESKTOP='1',PLUGIN_DATA=data,ANTIGRAVITY_LS_ADDRESS=f'127.0.0.1:{http.server_port}',ANTIGRAVITY_CSRF_TOKEN='fixture-token')
+                env=os.environ.copy();env.update(NEKO_DISABLE_DESKTOP='1',NEKO_PYTHON=sys.executable,PLUGIN_DATA=data,ANTIGRAVITY_LS_ADDRESS=f'127.0.0.1:{http.server_port}',ANTIGRAVITY_CSRF_TOKEN='fixture-token')
                 requests=[{'jsonrpc':'2.0','id':1,'method':'initialize','params':{}},
                     {'jsonrpc':'2.0','method':'notifications/initialized'},
                     {'jsonrpc':'2.0','id':2,'method':'tools/list'},
@@ -101,7 +125,10 @@ class BackendTests(unittest.TestCase):
                     {'jsonrpc':'2.0','id':4,'method':'tools/call','params':{'name':'refresh_quota'}},
                     {'jsonrpc':'2.0','id':5,'method':'tools/call','params':{'name':'save_widget_settings','arguments':{'settings':{'scale':1.4}}}},
                     {'jsonrpc':'2.0','id':6,'method':'tools/call','params':{'name':'get_widget_settings'}}]
-                result=subprocess.run([sys.executable,str(ROOT/'server.py')],input='\n'.join(map(json.dumps,requests))+'\n',text=True,encoding='utf-8',capture_output=True,env=env,timeout=15)
+                config=json.loads((ROOT/'mcp_config.json').read_text(encoding='utf-8'))['mcpServers']['neko_quota']
+                node=shutil.which(config['command'])
+                command=[node,*[arg.replace('${PLUGIN_ROOT}',str(ROOT)) for arg in config['args']]] if node else [sys.executable,str(ROOT/'server.py')]
+                result=subprocess.run(command,input='\n'.join(map(json.dumps,requests))+'\n',text=True,encoding='utf-8',capture_output=True,env=env,timeout=15)
                 self.assertEqual(result.returncode,0,result.stderr)
                 responses={msg['id']:msg for msg in map(json.loads,result.stdout.splitlines())}
                 self.assertEqual(len(responses),6);self.assertEqual(responses[1]['result']['serverInfo']['version'],json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version'])

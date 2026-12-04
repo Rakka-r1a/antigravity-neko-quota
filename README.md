@@ -38,7 +38,27 @@ npm ci --omit=dev
 
 仓库已包含预构建页面，普通安装不需要构建。`npm ci` 会下载 Electron 运行时；运行挂件时不依赖 Node.js 前端开发服务。
 
-若只使用 MCP 页面，不需要透明桌面挂件，可不给它安装 Electron，并在 MCP 服务环境设置 `NEKO_DISABLE_DESKTOP=1`。MCP 的 `python` 找不到时，将 `mcp_config.json` 中 `command` 改成你的 Python 解释器完整路径。
+若只使用 MCP 页面，可以跳过 Electron 安装，并在 MCP 服务环境设置 `NEKO_DISABLE_DESKTOP=1`。可通过 `NEKO_PYTHON` 指定 Python 完整路径。
+
+## 安装（macOS）
+
+需要已登录的 Antigravity 2.0、Python 3.10+、Node.js 22.12+ 和 Git。Apple Silicon 和 Intel 请安装与机器架构匹配的 Node.js 和 Python。
+
+```sh
+plugin_dir="$HOME/.gemini/config/plugins/neko-quota"
+mkdir -p "$(dirname "$plugin_dir")"
+git clone https://github.com/Rakka-r1a/antigravity-neko-quota.git "$plugin_dir"
+cd "$plugin_dir"
+python3 -m venv .venv
+.venv/bin/python3 -m pip install pyobjc-framework-Quartz pyobjc-framework-Cocoa
+npm ci --omit=dev
+```
+
+如果目录已存在且通过 Git 安装，先进入该目录执行 `git pull --ff-only`，再执行从 `python3 -m venv .venv` 开始的三条命令。重新打开 Antigravity 并确认插件已启用。插件加载后会优先使用目录内的 `.venv`，额度来自 Antigravity 自带的本机服务。
+
+如果 Antigravity 从 Finder 启动后提示找不到 Node，在终端运行 `command -v node`，把 `mcp_config.json` 的 `command` 改为所得的绝对路径，保留原来的 `args`，随后重开 Antigravity。
+
+Mac 版通过 AppKit 和 Core Graphics 读取前台应用、窗口所属进程和位置，不抓取画面或窗口标题。若只使用 MCP 页面，可跳过虚拟环境、PyObjC、Electron 安装，仅保留 Node.js 和 Python，并禁用桌面挂件。
 
 ### 更新
 
@@ -77,7 +97,7 @@ npm run test:ui
 
 ## 本机数据与隐私
 
-- 插件仅向本机 Antigravity `GetUserStatus` 接口查询额度，不调用生成模型、不要求另外购买 API。
+- 插件仅向本机 Antigravity 的 `RetrieveUserQuotaSummary` 和 `GetUserStatus` 查询额度，不调用生成模型。
 - 服务端通过宿主环境或当前语言服务的发现文件取得本机端口和 CSRF 令牌；令牌不会发给挂件页面或写进仓库。返回中仅保留模型额度、重置时间和 Credits，不包含账号名称、邮箱、订阅名称或订阅层级；带 CSRF 的本机请求完全拒绝 HTTP 重定向。
 - 无遥测、账号上传或云端同步。页面资源全部内嵌。只有检查 / 安装更新时连接固定的公开 GitHub 仓库，不发送本机账号状态。
 - 设置和原生窗口日志保存在 `PLUGIN_DATA`，未提供时使用 `%USERPROFILE%\.gemini\antigravity\plugin_data\neko-quota`；浏览器预览另使用自身 localStorage。
@@ -85,7 +105,7 @@ npm run test:ui
 
 ## 兼容性与限制
 
-原生跟随目前仅实现 Windows，依赖当前 Antigravity 的本机接口、插件加载方式和窗口进程名。接口不是稳定的公开 API；宿主更新后可能需要适配。没有连接时会明确显示失败信息。网页本身可运行在现代 Chromium；其他系统的原生跟随未验证。
+原生跟随支持 Windows 和 macOS。macOS 的自动额度读取依赖 Antigravity 2.0 写入的本机服务发现文件。接口会随宿主版本变化，断开时会在页面说明。网页本身可运行在现代 Chromium。
 
 默认贴左下角指的是 **Antigravity 主窗口的客户区**，不是全桌面永久置顶。多实例宿主目前优先当前可见 / 活动主窗口，不提供账号或窗口选择器。修改运行中的原生代码后需要重新打开插件 / 宿主才生效。
 

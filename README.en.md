@@ -38,7 +38,27 @@ Reopen Antigravity and ensure the local `neko-quota` plugin is enabled. The nati
 
 A prebuilt page is committed, so regular installation requires no build. npm downloads the Electron runtime during installation; no frontend development server is needed to run the companion.
 
-For the MCP view alone, skip Electron installation and set `NEKO_DISABLE_DESKTOP=1` in the MCP server environment. If `python` cannot be found, set `command` in `mcp_config.json` to the full Python executable path.
+For the MCP view alone, skip Electron installation and set `NEKO_DISABLE_DESKTOP=1` in the MCP server environment. Set `NEKO_PYTHON` to the full Python executable path if needed.
+
+## Install on macOS
+
+Install and sign in to Antigravity 2.0, and have Python 3.10+, Node.js 22.12+, and Git available. Use native Apple Silicon or Intel builds of Python and Node.js.
+
+```sh
+plugin_dir="$HOME/.gemini/config/plugins/neko-quota"
+mkdir -p "$(dirname "$plugin_dir")"
+git clone https://github.com/Rakka-r1a/antigravity-neko-quota.git "$plugin_dir"
+cd "$plugin_dir"
+python3 -m venv .venv
+.venv/bin/python3 -m pip install pyobjc-framework-Quartz pyobjc-framework-Cocoa
+npm ci --omit=dev
+```
+
+For an existing Git installation, run `git pull --ff-only` in the plugin directory, then run the last three commands above. Reopen Antigravity and make sure the plugin is enabled. The MCP launcher prefers the local `.venv`, and quota comes from Antigravity's local service.
+
+If Antigravity launched from Finder cannot find Node, run `command -v node` in your terminal. Put the resulting absolute path in the `command` field of `mcp_config.json`, keep its `args`, and reopen Antigravity.
+
+The macOS companion uses AppKit and Core Graphics to read the foreground application, window owner and bounds. It does not capture screen pixels or read window titles. For the MCP view alone, skip the virtual environment, PyObjC, and Electron, keep Node.js and Python, and disable the desktop companion.
 
 ### Update
 
@@ -75,7 +95,7 @@ The Python suite checks quota parsing, loopback restrictions, settings validatio
 
 ## Local data and privacy
 
-- Queries the local Antigravity `GetUserStatus` endpoint; does not call a generation model or require another paid API.
+- Queries Antigravity's local `RetrieveUserQuotaSummary` and `GetUserStatus` endpoints. It does not call a generation model.
 - Obtains the loopback port and CSRF token from host-provided environment or current language-server discovery files. Tokens are not sent to the renderer or committed. Responses contain only model quotas, reset times and Credits, excluding account names, emails, plan names and subscription tiers. Local requests carrying CSRF tokens reject all HTTP redirects.
 - No telemetry, account uploads or cloud synchronization. UI assets are embedded. Checking/installing updates contacts only this fixed public GitHub repository and does not send local account status.
 - Settings and native logs use `PLUGIN_DATA`, falling back to `%USERPROFILE%\.gemini\antigravity\plugin_data\neko-quota`. Browser previews use their own localStorage.
@@ -83,7 +103,7 @@ The Python suite checks quota parsing, loopback restrictions, settings validatio
 
 ## Compatibility and limits
 
-Native tracking is currently Windows-only. It depends on Antigravity's local endpoint, plugin discovery and window process name. These are not stable public APIs and may need adaptation after host updates. A disconnected state is shown explicitly. The page targets modern Chromium; native behavior on other operating systems has not been tested.
+Native tracking supports Windows and macOS. On macOS, automatic quota discovery requires the local service discovery file written by Antigravity 2.0. The host may change these interfaces, and the widget shows a disconnected state if it cannot read quota. The page targets modern Chromium.
 
 Bottom-left means the **Antigravity window's client area**, not a permanently topmost desktop pet. With multiple host instances, it prioritizes the visible/active main window; there is no account or window picker. Reopen the plugin/host after changing running native code.
 

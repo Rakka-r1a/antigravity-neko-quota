@@ -1,11 +1,29 @@
 // [FIX 2026.11.28] 随 Antigravity 插件加载的透明挂件，不改宿主安装文件或系统启动项。
-const {app,BrowserWindow,ipcMain,screen}=require('electron');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const fs=require('node:fs');
+const root=path.resolve(__dirname,'..');
+const mac=process.platform==='darwin';
+
+// [FIX 2026.12.04] 同一 MCP 配置在两平台选择正确的解释器，保留 stdio 协议。
+function pythonExecutable(){
+  if(process.env.NEKO_PYTHON)return process.env.NEKO_PYTHON;
+  if(!mac)return 'python';
+  const venv=path.join(root,'.venv','bin','python3');
+  return fs.existsSync(venv)?venv:'python3';
+}
+
+if(!process.versions.electron&&process.argv[2]==='--mcp'){
+  const child=spawn(pythonExecutable(),[path.join(root,'server.py')],{stdio:'inherit',windowsHide:true});
+  child.on('error',error=>{console.error('猫娘额度：Python 启动失败，安装方式见 README。',error.code);process.exitCode=1;});
+  child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>child.kill(signal));
+  return;
+}
+
+const {app,BrowserWindow,ipcMain,screen}=require('electron');
 const readline=require('node:readline');
 const geometry=require('./geometry.cjs');
-const root=path.resolve(__dirname,'..');
 const dataRoot=process.env.PLUGIN_DATA||path.join(app.getPath('home'),'.gemini/antigravity/plugin_data/neko-quota');
 app.setName('Antigravity Neko Quota');
 app.setPath('userData',path.join(dataRoot,'desktop-profile'));
@@ -52,19 +70,32 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
       const target=await request('window');
       if(!target.running){if(win.isVisible())win.hide();if(seen?Date.now()-absentSince>8000:Date.now()-absentSince>30000)app.quit();return;}
       seen=true;absentSince=Date.now();lastTarget=target;
-      hostRect=screen.screenToDipRect(null,target.rect);
+      // hostRect=screen.screenToDipRect(null,target.rect); // old: 此转换接口仅 Windows 提供
+      hostRect=target.rect?(mac?target.rect:screen.screenToDipRect(null,target.rect)):undefined;
+      if(!target.visible||!hostRect){if(win.isVisible())win.hide();return;}
       if(!dragging)updatePosition();
-      const handle=win.getNativeWindowHandle();const ownHwnd=(handle.length===8?handle.readBigUInt64LE():BigInt(handle.readUInt32LE())).toString();
-      if(ownerAttachedFor!==target.hwnd){const attached=await request('attach',{own:ownHwnd,target:target.hwnd});if(attached)ownerAttachedFor=target.hwnd;}
-      const active=target.active||target.foregroundHwnd===ownHwnd;
-      // if(target.visible&&active){if(!win.isVisible()){win.setAlwaysOnTop(true,'floating');win.showInactive();win.webContents.send('neko:shown');}} // old: 首轮跟随实现
-      if(process.env.NEKO_DESKTOP_SMOKE!=='1'&&target.visible&&(active||settingsOpen||(ownerAttachedFor===target.hwnd&&win.isVisible()))){if(!win.isVisible()){win.showInactive();win.webContents.send('neko:shown');}} // [FIX 2026.11.28] 只跟随主窗口堆叠，不盖住其他应用。
-      else if(win.isVisible())win.hide();
+      let show;
+      if(mac){
+        // [FIX 2026.12.04] macOS 没有 HWND 所有者。在宿主或挂件失去前台时隐藏浮窗。
+        show=target.active||target.foregroundPid===process.pid;
+      }else{
+        const handle=win.getNativeWindowHandle();
+        const ownHwnd=(handle.length===8?handle.readBigUInt64LE():BigInt(handle.readUInt32LE())).toString();
+        if(ownerAttachedFor!==target.hwnd){
+          const attached=await request('attach',{own:ownHwnd,target:target.hwnd});
+          if(attached)ownerAttachedFor=target.hwnd;
+        }
+        show=target.active||target.foregroundHwnd===ownHwnd||settingsOpen||(ownerAttachedFor===target.hwnd&&win.isVisible());
+      }
+      if(process.env.NEKO_DESKTOP_SMOKE!=='1'&&show){
+        if(!win.isVisible()){win.showInactive();win.webContents.send('neko:shown');}
+      }else if(win.isVisible())win.hide();
     }catch{if(win.isVisible())win.hide();}finally{polling=false;}
   }
   app.whenReady().then(async()=>{
     // const python=process.env.NEKO_PYTHON||'python'; // old: 本机固定解释器路径
-    const python=process.env.NEKO_PYTHON||'python'; // [FIX 2026.11.29] 启动器传递当前解释器，独立运行使用 PATH。
+    const python=pythonExecutable();
+    if(mac)app.setActivationPolicy('accessory');
     worker=spawn(python,[path.join(__dirname,'worker.py')],{windowsHide:true,stdio:['pipe','pipe','pipe'],env:process.env});
     readline.createInterface({input:worker.stdout}).on('line',line=>{
       let message;try{message=JSON.parse(line);}catch{return;}
@@ -75,7 +106,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}else{
     worker.stderr.on('data',()=>{});
     const stored=await request('state');if(geometry.validAnchor(stored.anchor))anchor=stored.anchor;
     facingSide=['left','right'].includes(stored.side)?stored.side:anchor.hAnchor;
-    win=new BrowserWindow({width:size.width,height:size.height,transparent:true,backgroundColor:'#00000000',frame:false,show:false,hasShadow:false,resizable:false,minimizable:false,maximizable:false,skipTaskbar:true,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:process.env.NEKO_DESKTOP_SMOKE!=='1'}});
+    win=new BrowserWindow({width:size.width,height:size.height,transparent:true,backgroundColor:'#00000000',frame:false,show:false,hasShadow:false,resizable:false,minimizable:false,maximizable:false,skipTaskbar:true,autoHideMenuBar:true,...(mac?{type:'panel',alwaysOnTop:true,hiddenInMissionControl:true}:{}),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:process.env.NEKO_DESKTOP_SMOKE!=='1'}});
     const trusted=event=>event.sender===win.webContents;
     for(const [channel,method] of [['neko:quota','quota'],['neko:state','state'],['neko:save','save'],['neko:update-check','update-check'],['neko:update-install','update-install']])ipcMain.handle(channel,(event,params)=>{if(!trusted(event))throw Error('无效挂件来源');return request(method,params);});
     // ipcMain.on('neko:move',(event,dx,dy)=>{if(!trusted(event)||!hostRect||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>3000||Math.abs(dy)>3000)return;dragging=true;const b=win.getBounds();win.setBounds(geometry.clampBounds({...b,x:b.x+dx,y:b.y+dy},hostRect),false);}); // old: V1.2

@@ -32,11 +32,12 @@ Run in PowerShell. The target directory must not already exist:
 git clone https://github.com/Rakka-r1a/antigravity-neko-quota.git "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
 Set-Location "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
 npm ci --omit=dev
+npx install-electron --no
 ```
 
 Reopen Antigravity and ensure the local `neko-quota` plugin is enabled. The native companion starts when its MCP server loads. You can also ask Antigravity to open the catgirl quota widget.
 
-A prebuilt page is committed, so regular installation requires no build. npm downloads the Electron runtime during installation; no frontend development server is needed to run the companion.
+A prebuilt page is committed, so regular installation requires no build. `npx install-electron --no` downloads the Electron runtime so the companion can start directly.
 
 For the MCP view alone, skip Electron installation and set `NEKO_DISABLE_DESKTOP=1` in the MCP server environment. Set `NEKO_PYTHON` to the full Python executable path if needed.
 
@@ -52,9 +53,10 @@ cd "$plugin_dir"
 python3 -m venv .venv
 .venv/bin/python3 -m pip install pyobjc-framework-Quartz pyobjc-framework-Cocoa
 npm ci --omit=dev
+npx install-electron --no
 ```
 
-For an existing Git installation, run `git pull --ff-only` in the plugin directory, then run the last three commands above. Reopen Antigravity and make sure the plugin is enabled. The MCP launcher prefers the local `.venv`, and quota comes from Antigravity's local service.
+For an existing Git installation, run `git pull --ff-only` in the plugin directory, then run the commands starting at `python3 -m venv .venv`. Reopen Antigravity and make sure the plugin is enabled. The MCP launcher prefers the local `.venv`, and quota comes from Antigravity's local service.
 
 If Antigravity launched from Finder cannot find Node, run `command -v node` in your terminal. Put the resulting absolute path in the `command` field of `mcp_config.json`, keep its `args`, and reopen Antigravity.
 
@@ -65,7 +67,7 @@ The macOS companion uses AppKit and Core Graphics to read the foreground applica
 The settings “更新” (Update) section shows the current version, checks for updates and offers optional automatic updates (off by default). Regular installations first verify the manifest’s independent RSA-3072 / SHA-256 signature using a pinned public key, then download individual files from a pinned commit, verify their SHA-256 hashes and apply them. No ZIP is used. Local settings remain untouched and previous files are retained under the data directory's `updates` folder. Restart the companion from the panel to load the new UI/native runtime; reopen Antigravity to refresh its MCP server code. Failed checks/downloads show a retry message. Git checkouts only check versions and defer installation to Git to protect development changes.
 
 
-For a Git installation, run `git pull --ff-only` and `npm ci --omit=dev` in the plugin directory, then reopen Antigravity. Settings are stored separately and need not be cleared. If an existing installation is not a Git checkout, inspect the new version in a separate directory rather than overwriting local changes.
+For a Git installation, run `git pull --ff-only` in the plugin directory, install the dependencies for your platform and run `npx install-electron --no`, then reopen Antigravity. Settings are stored separately and need not be cleared. If an existing installation is not a Git checkout, inspect the new version in a separate directory rather than overwriting local changes.
 
 ## Preview and development
 

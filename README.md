@@ -32,11 +32,12 @@ Antigravity 的 Gemini 猫娘额度挂件。启动宿主后出现在左下角，
 git clone https://github.com/Rakka-r1a/antigravity-neko-quota.git "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
 Set-Location "$env:USERPROFILE\.gemini\config\plugins\neko-quota"
 npm ci --omit=dev
+npx install-electron --no
 ```
 
 随后重新打开 Antigravity，确认本地插件 `neko-quota` 已启用。插件 MCP 服务启动后，挂件会跟随主窗口出现。对话中也可要求“打开猫娘额度挂件”。
 
-仓库已包含预构建页面，普通安装不需要构建。`npm ci` 会下载 Electron 运行时；运行挂件时不依赖 Node.js 前端开发服务。
+仓库已包含预构建页面，普通安装不需要构建。`npx install-electron --no` 会下载 Electron 运行时。挂件可直接启动。
 
 若只使用 MCP 页面，可以跳过 Electron 安装，并在 MCP 服务环境设置 `NEKO_DISABLE_DESKTOP=1`。可通过 `NEKO_PYTHON` 指定 Python 完整路径。
 
@@ -52,9 +53,10 @@ cd "$plugin_dir"
 python3 -m venv .venv
 .venv/bin/python3 -m pip install pyobjc-framework-Quartz pyobjc-framework-Cocoa
 npm ci --omit=dev
+npx install-electron --no
 ```
 
-如果目录已存在且通过 Git 安装，先进入该目录执行 `git pull --ff-only`，再执行从 `python3 -m venv .venv` 开始的三条命令。重新打开 Antigravity 并确认插件已启用。插件加载后会优先使用目录内的 `.venv`，额度来自 Antigravity 自带的本机服务。
+如果目录已存在且通过 Git 安装，先进入该目录执行 `git pull --ff-only`，再从 `python3 -m venv .venv` 开始执行剩余命令。重新打开 Antigravity 并确认插件已启用。插件加载后会优先使用目录内的 `.venv`，额度来自 Antigravity 自带的本机服务。
 
 如果 Antigravity 从 Finder 启动后提示找不到 Node，在终端运行 `command -v node`，把 `mcp_config.json` 的 `command` 改为所得的绝对路径，保留原来的 `args`，随后重开 Antigravity。
 
@@ -65,7 +67,7 @@ Mac 版通过 AppKit 和 Core Graphics 读取前台应用、窗口所属进程�
 设置中的“更新”可查看当前版本、检查新版和开关自动更新（默认关闭）。普通安装版先用固定公钥验证清单的独立 RSA-3072 / SHA-256 签名，再从固定提交逐文件下载、核对 SHA-256，全部通过后才写入插件；不下载 ZIP，不修改本机设置，旧文件备份保留在数据目录的 `updates`。安装后可点“重启挂件以加载新版”；宿主内 MCP 服务在重开 Antigravity 后刷新。更新检查或下载失败会提示重试。Git 源码目录只检查版本，避免覆盖开发改动。
 
 
-已通过 Git 安装的用户在插件目录执行 `git pull --ff-only` 和 `npm ci --omit=dev`，随后重新打开 Antigravity。设置保存在独立数据目录，更新代码不需要清除设置。已有非 Git 版本时不要直接覆盖本地改动，先在独立目录检查新版本。
+已通过 Git 安装的用户在插件目录执行 `git pull --ff-only`，再按对应平台的步骤安装依赖并运行 `npx install-electron --no`，随后重新打开 Antigravity。设置保存在独立数据目录，更新代码不需要清除设置。已有非 Git 版本时不要直接覆盖本地改动，先在独立目录检查新版本。
 
 ## 预览与开发
 

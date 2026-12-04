@@ -1,0 +1,63 @@
+name: macOS compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the macOS runtime
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python3 -m pip install pyobjc-framework-Quartz pyobjc-framework-Cocoa
+          npm ci --omit=dev
+      - name: Test the MCP launcher and backend
+        run: .venv/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Test the native window and Python bridge
+        run: |
+          .venv/bin/python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from subprocess import run
+          from tempfile import TemporaryDirectory
+
+          import AppKit
+          import Quartz
+          from desktop.worker import _mac_window_snapshot
+          from desktop_start import _electron_runtime
+
+          assert isinstance(_mac_window_snapshot()["running"], bool)
+          electron = _electron_runtime(Path.cwd(), "")
+          assert electron is not None
+          with TemporaryDirectory() as directory:
+              env = dict(os.environ, PLUGIN_DATA=directory, NEKO_DESKTOP_SMOKE="1")
+              run([str(electron), "desktop/main.cjs"], env=env, check=True, timeout=30)
+              state = json.loads((Path(directory)/"desktop-smoke.json").read_text())
+              assert state["bridge"] and state["loaded"] and state["desktop"] and not state["visible"], state
+              assert abs(state["characterWidthAfter"] - 208*1.4) < 2, state
+              print("macOS native Electron smoke test passed")
+          PY
